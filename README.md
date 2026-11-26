@@ -9,6 +9,7 @@
 | `equation-signal.html` | 수식 신호등 | 오늘의 문제 (모두 같은 문제), 랜덤 연습 | 온라인 1:1 (서로의 비밀 수식 추리) |
 | `hit-stay.html` | HIT, STAY | AI 4명과 대결 | 온라인 2~5명 (빈자리는 AI) |
 | `hidden-word.html` | 히든 워드 | AI 출제 5문제 (오늘의 문제 / 연습) | 온라인 2~6명 (돌아가며 출제) |
+| `rect-count.html` | 네모 세기 | 오늘의 문제 5개 / 난이도별 연습 | 온라인 2~8명 스피드 경쟁 |
 | `data/hw-*.txt, hw-vecs.bin` | 히든 워드 단어 데이터 | | 명사 32,866개 + 256차원 int8 벡터 (8.4MB) |
 | `net.js` | 공통 멀티플레이 모듈 | | PeerJS 방 만들기·참가, 생존 신호, 해시 |
 | `vendor/peerjs.min.js` | PeerJS 1.5.4 | | CDN 없이 저장소에 포함 |
