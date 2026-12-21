@@ -1,0 +1,808 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>서버랙 3D 모니터</title>
+<style>
+  :root { --bg:#070b12; --panel:rgba(12,18,28,.82); --line:rgba(120,160,210,.18); --text:#dce6f2; --dim:#7f8ea3;
+          --ok:#38d97a; --warn:#ffb020; --crit:#ff4d4f; --off:#5b6575; --acc:#4cc3ff; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--text); font:13px/1.45 -apple-system,BlinkMacSystemFont,"Apple SD Gothic Neo","Malgun Gothic",sans-serif; overflow:hidden; }
+  #view { position:fixed; inset:0; }
+  .panel { position:fixed; background:var(--panel); border:1px solid var(--line); border-radius:10px; backdrop-filter:blur(8px); -webkit-backdrop-filter:blur(8px); }
+  #top { top:12px; left:12px; right:12px; display:flex; align-items:center; gap:10px; padding:8px 12px; flex-wrap:wrap; }
+  #top h1 { font-size:15px; margin:0 8px 0 0; font-weight:700; letter-spacing:.2px; }
+  #top h1 small { color:var(--dim); font-weight:400; margin-left:6px; }
+  .seg { display:flex; border:1px solid var(--line); border-radius:7px; overflow:hidden; }
+  .seg button, .tg { background:transparent; color:var(--dim); border:0; padding:5px 10px; font:inherit; cursor:pointer; }
+  .seg button.on { background:rgba(76,195,255,.16); color:var(--text); }
+  .tg { border:1px solid var(--line); border-radius:7px; }
+  .tg.on { color:var(--text); border-color:rgba(76,195,255,.5); background:rgba(76,195,255,.1); }
+  #clock { margin-left:auto; color:var(--dim); font-variant-numeric:tabular-nums; }
+  #left { top:70px; left:12px; width:250px; padding:12px; max-height:calc(100% - 130px); overflow:auto; }
+  #right { top:70px; right:12px; width:290px; padding:12px; max-height:calc(100% - 130px); overflow:auto; }
+  #right.hidden { display:none; }
+  h2 { font-size:12px; color:var(--dim); font-weight:600; margin:0 0 8px; text-transform:uppercase; letter-spacing:.6px; }
+  .kpis { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:12px; }
+  .kpi { border:1px solid var(--line); border-radius:8px; padding:7px 9px; }
+  .kpi b { display:block; font-size:18px; font-variant-numeric:tabular-nums; }
+  .kpi span { color:var(--dim); font-size:11px; }
+  .status { display:flex; gap:10px; margin-bottom:12px; font-variant-numeric:tabular-nums; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:4px; vertical-align:0; }
+  #alerts { list-style:none; margin:0; padding:0; }
+  #alerts li { padding:6px 8px; border-left:3px solid var(--warn); background:rgba(255,255,255,.03); margin-bottom:5px; border-radius:4px; cursor:pointer; }
+  #alerts li.crit { border-color:var(--crit); }
+  #alerts li.info { border-color:var(--acc); }
+  #alerts li:hover { background:rgba(255,255,255,.07); }
+  #alerts time { color:var(--dim); font-size:11px; margin-right:6px; font-variant-numeric:tabular-nums; }
+  #alerts .empty { color:var(--dim); border:0; cursor:default; background:none; }
+  .rowkv { display:flex; justify-content:space-between; padding:3px 0; border-bottom:1px dashed var(--line); font-variant-numeric:tabular-nums; }
+  .rowkv span:first-child { color:var(--dim); }
+  .title { font-size:16px; font-weight:700; margin-bottom:2px; }
+  .sub { color:var(--dim); margin-bottom:10px; }
+  .bar { height:6px; border-radius:3px; background:rgba(255,255,255,.08); overflow:hidden; margin:2px 0 8px; }
+  .bar i { display:block; height:100%; background:var(--acc); }
+  canvas.spark { width:100%; height:70px; display:block; margin:8px 0; border:1px solid var(--line); border-radius:6px; }
+  .btns { display:flex; gap:6px; margin-top:10px; flex-wrap:wrap; }
+  .btns button { flex:1; background:rgba(255,255,255,.05); color:var(--text); border:1px solid var(--line); border-radius:7px; padding:6px; font:inherit; cursor:pointer; }
+  .btns button:hover { background:rgba(255,255,255,.1); }
+  .mini { list-style:none; margin:6px 0 0; padding:0; max-height:260px; overflow:auto; }
+  .mini li { display:flex; justify-content:space-between; padding:3px 4px; cursor:pointer; border-radius:4px; font-variant-numeric:tabular-nums; }
+  .mini li:hover { background:rgba(255,255,255,.06); }
+  #legend { bottom:12px; left:12px; padding:8px 12px; display:flex; gap:10px; align-items:center; color:var(--dim); }
+  #legend .grad { width:160px; height:8px; border-radius:4px; }
+  #help { bottom:12px; right:12px; padding:8px 12px; color:var(--dim); }
+  #tip { position:fixed; pointer-events:none; padding:6px 9px; background:rgba(5,9,15,.92); border:1px solid var(--line); border-radius:6px; font-size:12px; display:none; white-space:nowrap; z-index:5; }
+  @media (max-width: 900px) {
+    #left { width:200px; } #right { width:240px; } #help { display:none; }
+  }
+  @media (max-width: 640px) {
+    #left { display:none; } #right { top:auto; bottom:12px; left:12px; right:12px; width:auto; max-height:45%; } #legend { display:none; }
+  }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "./vendor/three/three.module.min.js",
+  "three/addons/": "./vendor/three/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="view"></div>
+
+<div id="top" class="panel">
+  <h1>서버랙 3D 모니터 <small>DC-1 · 홀 A</small></h1>
+  <div class="seg" id="modes">
+    <button data-m="status" class="on">상태</button>
+    <button data-m="temp">온도</button>
+    <button data-m="load">부하</button>
+    <button data-m="power">전력</button>
+  </div>
+  <button class="tg on" id="tgAir">공기 흐름</button>
+  <button class="tg" id="tgDoor">랙 문 열기</button>
+  <button class="tg" id="tgTour">자동 회전</button>
+  <button class="tg" id="tgReset">전체 보기</button>
+  <span id="clock"></span>
+</div>
+
+<div id="left" class="panel">
+  <h2>홀 요약</h2>
+  <div class="kpis">
+    <div class="kpi"><b id="kPower">-</b><span>IT 전력 (kW)</span></div>
+    <div class="kpi"><b id="kPue">-</b><span>PUE</span></div>
+    <div class="kpi"><b id="kInlet">-</b><span>평균 흡기 (°C)</span></div>
+    <div class="kpi"><b id="kLoad">-</b><span>평균 부하 (%)</span></div>
+  </div>
+  <div class="status" id="statusCounts"></div>
+  <h2>알림</h2>
+  <ul id="alerts"><li class="empty">알림 없음</li></ul>
+</div>
+
+<div id="right" class="panel hidden"></div>
+
+<div id="legend" class="panel"><span id="legLo"></span><div class="grad" id="legGrad"></div><span id="legHi"></span><span id="legName"></span></div>
+<div id="help" class="panel">드래그: 회전 · 우클릭 드래그: 이동 · 휠: 확대 · 클릭: 선택 · 더블클릭: 다가가기 · Esc: 선택 해제</div>
+<div id="tip"></div>
+
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
+
+const $ = id => document.getElementById(id);
+
+// ---------------- 규격 ----------------
+const U = 0.04445;                 // 1U = 44.45mm
+const RACK_U = 42;
+const RW = 0.6, RD = 1.07, RH = RACK_U * U + 0.18;   // 랙 외형 (m)
+const BASE = 0.1;                  // 랙 바닥 받침 높이
+const SW = 0.482, SD = 0.82;       // 19인치 장비 폭·깊이
+const AISLE = 2.4;                 // 냉기 통로 폭 (보기 좋게 실제보다 넓게)
+const ROW_Z = AISLE / 2 + RD / 2;  // 각 열 랙 중심의 z
+const PER_ROW = 6;
+
+const TYPES = {
+  gpu:     { name: 'GPU 노드 (8×GPU)', h: 6, idle: 1.6, max: 10.2, heat: 62, warn: 82, crit: 90, gpus: 8 },
+  cpu:     { name: '컴퓨트 노드 (2소켓)', h: 1, idle: 0.16, max: 0.62, heat: 48, warn: 78, crit: 88 },
+  storage: { name: '스토리지 (24×NVMe)', h: 2, idle: 0.22, max: 0.48, heat: 26, warn: 55, crit: 62 },
+  switch:  { name: '네트워크 스위치', h: 1, idle: 0.28, max: 0.42, heat: 22, warn: 65, crit: 75 },
+};
+
+// 랙 구성: 열 A는 GPU 위주, 열 B는 컴퓨트·스토리지
+const LAYOUT = [
+  ['gpu', 'gpu', 'gpu', 'net', 'gpu', 'gpu'],
+  ['cpu', 'cpu', 'storage', 'net', 'storage', 'cpu'],
+];
+
+// 고정 시드 난수 (새로고침해도 같은 구성)
+let seed = 20261221;
+const rnd = () => { seed |= 0; seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+
+function buildSlots(kind) {
+  // 반환: [{type, u(아래 U 번호, 1부터)}]
+  const s = [];
+  if (kind === 'gpu') {
+    s.push({ type: 'switch', u: 42 }, { type: 'switch', u: 41 });
+    for (let i = 0; i < 4; i++) s.push({ type: 'gpu', u: 3 + i * 8 });
+  } else if (kind === 'cpu') {
+    s.push({ type: 'switch', u: 42 });
+    for (let u = 2; u <= 38; u++) if (rnd() > 0.12) s.push({ type: 'cpu', u });
+  } else if (kind === 'storage') {
+    s.push({ type: 'switch', u: 42 }, { type: 'switch', u: 41 });
+    for (let u = 2; u <= 36; u += 2) if (rnd() > 0.1) s.push({ type: 'storage', u });
+  } else { // net
+    for (let u = 42; u >= 18; u -= 1) if (u % 4 !== 0) s.push({ type: 'switch', u });
+  }
+  return s;
+}
+
+// ---------------- 렌더러 / 장면 ----------------
+const view = $('view');
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.9;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+view.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x05080e);
+scene.fog = new THREE.Fog(0x05080e, 12, 30);
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.35;
+
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.05, 80);
+const HOME = { pos: new THREE.Vector3(4.4, 3.3, 0.35), target: new THREE.Vector3(-0.6, 0.8, 0) };
+camera.position.copy(HOME.pos);
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.copy(HOME.target);
+controls.enableDamping = true;
+controls.maxPolarAngle = Math.PI * 0.495;
+controls.minDistance = 0.4;
+controls.maxDistance = 16;
+controls.autoRotateSpeed = 0.6;
+
+const composer = new EffectComposer(renderer);
+composer.addPass(new RenderPass(scene, camera));
+const bloom = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.7, 0.45, 0.9);
+composer.addPass(bloom);
+composer.addPass(new OutputPass());
+
+scene.add(new THREE.HemisphereLight(0x8fb6ff, 0x10141c, 0.45));
+const key = new THREE.DirectionalLight(0xdfe8ff, 0.9);
+key.position.set(3, 6, 2);
+key.castShadow = true;
+key.shadow.mapSize.set(2048, 2048);
+Object.assign(key.shadow.camera, { left: -7, right: 7, top: 7, bottom: -7, near: 0.5, far: 20 });
+key.shadow.bias = -0.0004;
+scene.add(key);
+
+// ---------------- 텍스처 ----------------
+function canvasTex(w, h, draw, repeat) {
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  draw(c.getContext('2d'), w, h);
+  const t = new THREE.CanvasTexture(c);
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = renderer.capabilities.getMaxAnisotropy();
+  if (repeat) { t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(...repeat); }
+  return t;
+}
+const floorTex = canvasTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#1a2029'; g.fillRect(0, 0, w, h);
+  g.strokeStyle = '#0b0f15'; g.lineWidth = 6; g.strokeRect(0, 0, w, h);
+  g.strokeStyle = '#2a323d'; g.lineWidth = 2; g.strokeRect(5, 5, w - 10, h - 10);
+});
+const perfTex = canvasTex(256, 256, (g, w, h) => {
+  g.fillStyle = '#26303c'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#0d1219';
+  for (let y = 20; y < h - 10; y += 14) for (let x = 20; x < w - 10; x += 14) { g.beginPath(); g.arc(x, y, 4, 0, 7); g.fill(); }
+  g.strokeStyle = '#0b0f15'; g.lineWidth = 6; g.strokeRect(0, 0, w, h);
+});
+const bezelTex = canvasTex(256, 64, (g, w, h) => {
+  g.fillStyle = '#d8dde4'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#20252c';
+  for (let x = 40; x < w - 40; x += 6) g.fillRect(x, 6, 3, h - 12);   // 통풍 슬롯
+  g.fillStyle = '#9aa3ad'; g.fillRect(0, 0, 34, h); g.fillRect(w - 34, 0, 34, h); // 손잡이 귀
+});
+const blankTex = canvasTex(64, 64, (g, w, h) => {
+  g.fillStyle = '#15191f'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#0c0f13'; g.fillRect(0, h - 3, w, 3);
+});
+const meshTex = canvasTex(128, 128, (g, w, h) => {  // 랙 문 타공망
+  g.clearRect(0, 0, w, h);
+  g.fillStyle = 'rgba(20,24,30,0.85)'; g.fillRect(0, 0, w, h);
+  g.globalCompositeOperation = 'destination-out';
+  for (let y = 4; y < h; y += 8) for (let x = ((y / 8) % 2) * 4 + 4; x < w; x += 8) { g.beginPath(); g.arc(x, y, 2.6, 0, 7); g.fill(); }
+}, [6, 30]);
+
+// ---------------- 바닥·벽·천장 ----------------
+const ROOM_W = PER_ROW * RW + 6, ROOM_D = 10;
+{
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(ROOM_W, ROOM_D),
+    new THREE.MeshStandardMaterial({ map: (() => { const t = floorTex.clone(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(ROOM_W / 0.6, ROOM_D / 0.6); t.needsUpdate = true; return t; })(), roughness: 0.65, metalness: 0.2 }));
+  floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+  // 냉기 통로 타공 타일
+  const perf = new THREE.Mesh(new THREE.PlaneGeometry(PER_ROW * RW, 1.2),
+    new THREE.MeshStandardMaterial({ map: (() => { const t = perfTex.clone(); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(PER_ROW, 2); t.needsUpdate = true; return t; })(), roughness: 0.5, metalness: 0.4 }));
+  perf.rotation.x = -Math.PI / 2; perf.position.y = 0.002; perf.receiveShadow = true; scene.add(perf);
+  // 냉기 통로 차폐(천장 패널 + 끝 문)
+  const glass = new THREE.MeshStandardMaterial({ color: 0x9fc6ff, transparent: true, opacity: 0.08, roughness: 0.1, metalness: 0.1, depthWrite: false });
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(PER_ROW * RW, 0.02, AISLE), glass);
+  roof.position.set(0, RH + 0.01, 0); scene.add(roof);
+  for (const s of [-1, 1]) {
+    const door = new THREE.Mesh(new THREE.BoxGeometry(0.02, RH, AISLE), glass);
+    door.position.set(s * (PER_ROW * RW / 2 + 0.01), RH / 2, 0); scene.add(door);
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.04, RH, 0.04), new THREE.MeshStandardMaterial({ color: 0x2a313b, metalness: 0.7, roughness: 0.4 }));
+    for (const z of [-AISLE / 2, AISLE / 2]) { const f = frame.clone(); f.position.set(s * (PER_ROW * RW / 2 + 0.01), RH / 2, z); scene.add(f); }
+  }
+  // 천장 조명 줄
+  const lightMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(1.6, 1.7, 1.9), toneMapped: false });
+  for (const z of [0, -2.6, 2.6]) {
+    const l = new THREE.Mesh(new THREE.BoxGeometry(ROOM_W - 3, 0.03, 0.12), lightMat);
+    l.position.set(0, 3.4, z); scene.add(l);
+  }
+  // 케이블 트레이
+  const trayMat = new THREE.MeshStandardMaterial({ color: 0xc9a227, metalness: 0.6, roughness: 0.45 });
+  const cableMat = new THREE.MeshStandardMaterial({ color: 0x2f6fd6, roughness: 0.7 });
+  for (const s of [-1, 1]) {
+    const tray = new THREE.Mesh(new THREE.BoxGeometry(PER_ROW * RW + 1, 0.06, 0.3), trayMat);
+    tray.position.set(0, RH + 0.35, s * ROW_Z); tray.castShadow = true; scene.add(tray);
+    const cab = new THREE.Mesh(new THREE.BoxGeometry(PER_ROW * RW + 1, 0.05, 0.24), cableMat);
+    cab.position.set(0, RH + 0.39, s * ROW_Z); scene.add(cab);
+  }
+  // 벽
+  const wallMat = new THREE.MeshStandardMaterial({ color: 0x0d121a, roughness: 0.9 });
+  const back = new THREE.Mesh(new THREE.PlaneGeometry(ROOM_W, 4), wallMat);
+  back.position.set(0, 2, -ROOM_D / 2); scene.add(back);
+  const back2 = back.clone(); back2.rotation.y = Math.PI; back2.position.z = ROOM_D / 2; scene.add(back2);
+  // 벽면 CRAH(공조기) 유닛
+  const crahMat = new THREE.MeshStandardMaterial({ color: 0xbfc6cf, metalness: 0.3, roughness: 0.5 });
+  for (const x of [-3.2, 0, 3.2]) {
+    const c = new THREE.Mesh(new THREE.BoxGeometry(1.8, 2.0, 0.8), crahMat);
+    c.position.set(x, 1.0, -ROOM_D / 2 + 0.45); c.castShadow = true; c.receiveShadow = true; scene.add(c);
+    const disp = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.18), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.2, 1.2, 0.8), toneMapped: false }));
+    disp.position.set(x + 0.55, 1.6, -ROOM_D / 2 + 0.851); scene.add(disp);
+  }
+}
+
+// ---------------- 랙과 장비 ----------------
+const racks = [];      // {id, kind, group, matrix, servers:[], frame, door, doorPivot}
+const servers = [];    // 장비 목록
+const blanks = [];     // 빈 슬롯 (블랭크 패널)
+const frameMat = new THREE.MeshStandardMaterial({ color: 0x1b2028, metalness: 0.75, roughness: 0.38 });
+const doorMat = new THREE.MeshStandardMaterial({ map: meshTex, transparent: true, metalness: 0.6, roughness: 0.4, side: THREE.DoubleSide, depthWrite: false });
+const pickables = [];
+
+function labelTex(text, sub) {
+  return canvasTex(256, 96, (g, w, h) => {
+    g.fillStyle = '#0d1117'; g.fillRect(0, 0, w, h);
+    g.fillStyle = '#e8eef6'; g.font = 'bold 44px -apple-system, sans-serif'; g.fillText(text, 16, 52);
+    g.fillStyle = '#7f8ea3'; g.font = '24px -apple-system, sans-serif'; g.fillText(sub, 16, 84);
+  });
+}
+const KIND_NAME = { gpu: 'GPU', cpu: '컴퓨트', storage: '스토리지', net: '네트워크' };
+
+for (let row = 0; row < 2; row++) {
+  for (let i = 0; i < PER_ROW; i++) {
+    const kind = LAYOUT[row][i];
+    const id = 'AB'[row] + String(i + 1).padStart(2, '0');
+    const g = new THREE.Group();
+    const x = (i - (PER_ROW - 1) / 2) * RW;
+    // 열 A(z<0)는 +z(냉기 통로)를 향하고, 열 B(z>0)는 -z를 향한다
+    g.position.set(row === 0 ? x : -x, 0, row === 0 ? -ROW_Z : ROW_Z);
+    g.rotation.y = row === 0 ? 0 : Math.PI;
+    scene.add(g);
+
+    // 프레임: 기둥 4개 + 상판·하판 + 옆판
+    const post = new THREE.BoxGeometry(0.045, RH, 0.045);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      const p = new THREE.Mesh(post, frameMat); p.position.set(sx * (RW / 2 - 0.0225), RH / 2, sz * (RD / 2 - 0.0225)); p.castShadow = true; g.add(p);
+    }
+    const top = new THREE.Mesh(new THREE.BoxGeometry(RW, 0.04, RD), frameMat); top.position.y = RH - 0.02; top.castShadow = true; g.add(top);
+    const bot = new THREE.Mesh(new THREE.BoxGeometry(RW, BASE, RD), frameMat); bot.position.y = BASE / 2; g.add(bot);
+    for (const sx of [-1, 1]) {
+      const side = new THREE.Mesh(new THREE.BoxGeometry(0.012, RH - 0.06, RD - 0.09), frameMat);
+      side.position.set(sx * (RW / 2 - 0.006), RH / 2, 0); side.castShadow = true; side.receiveShadow = true; g.add(side);
+    }
+    const backPanel = new THREE.Mesh(new THREE.PlaneGeometry(RW - 0.09, RH - 0.06), doorMat);
+    backPanel.position.set(0, RH / 2, -RD / 2 + 0.01); backPanel.rotation.y = Math.PI; g.add(backPanel);
+    // 랙 선택용 투명 상자
+    const hit = new THREE.Mesh(new THREE.BoxGeometry(RW, RH, RD), new THREE.MeshBasicMaterial({ visible: false }));
+    hit.position.y = RH / 2; g.add(hit);
+
+    // 앞문 (경첩 기준으로 회전)
+    const pivot = new THREE.Group(); pivot.position.set(-RW / 2, 0, RD / 2 + 0.012); g.add(pivot);
+    const door = new THREE.Mesh(new THREE.PlaneGeometry(RW - 0.01, RH - 0.06), doorMat);
+    door.position.set(RW / 2, RH / 2, 0); pivot.add(door);
+    const handle = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.22, 0.02), new THREE.MeshStandardMaterial({ color: 0x8a96a6, metalness: 0.9, roughness: 0.3 }));
+    handle.position.set(RW - 0.05, RH * 0.55, 0.012); pivot.add(handle);
+
+    // 이름표
+    const label = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.13), new THREE.MeshBasicMaterial({ map: labelTex(id, KIND_NAME[kind]) }));
+    label.position.set(0, RH + 0.1, RD / 2 - 0.05); g.add(label);
+
+    g.updateMatrixWorld(true);
+    const rack = { id, kind, row, index: i, group: g, servers: [], pivot, doorAngle: 0, hit, inletBase: 19.5 + Math.abs(i - (PER_ROW - 1) / 2) * 0.6 + row * 0.4 };
+    hit.userData.rack = rack;
+    pickables.push(hit);
+    racks.push(rack);
+
+    // 장비 배치
+    const used = new Array(RACK_U + 1).fill(false);
+    for (const slot of buildSlots(kind)) {
+      const T = TYPES[slot.type];
+      for (let k = 0; k < T.h; k++) used[slot.u + k] = true;
+      const s = {
+        id: `${id}-U${String(slot.u).padStart(2, '0')}`, rack, type: slot.type, T, u: slot.u,
+        host: `${id.toLowerCase()}-${slot.type}${String(slot.u).padStart(2, '0')}`,
+        load: 0.2 + rnd() * 0.5, target: 0.5, temp: 30, power: 0, status: 'ok', fault: null, faultUntil: 0,
+        hist: [], phase: rnd() * 10, leds: [], uptime: Math.floor(rnd() * 200) + 3,
+      };
+      s.ip = `10.${row + 1}.${i + 1}.${slot.u}`;
+      rack.servers.push(s); servers.push(s);
+    }
+    for (let u = 1; u <= RACK_U; u++) if (!used[u]) blanks.push({ rack, u });
+  }
+}
+
+// 장비 local 좌표: 슬롯 u(1부터)의 아래 면 = BASE + (u-1)*U
+const localY = (u, h) => BASE + 0.03 + (u - 1) * U + h * U / 2;
+const tmpM = new THREE.Matrix4(), tmpQ = new THREE.Quaternion(), tmpS = new THREE.Vector3(), tmpP = new THREE.Vector3(), tmpC = new THREE.Color();
+function rackMatrix(rack, x, y, z, sx, sy, sz) {
+  tmpP.set(x, y, z); tmpS.set(sx, sy, sz); tmpQ.identity();
+  tmpM.compose(tmpP, tmpQ, tmpS);
+  return tmpM.premultiply(rack.group.matrixWorld);
+}
+
+// 본체 (InstancedMesh)
+const unitBox = new THREE.BoxGeometry(1, 1, 1);
+const bodyMesh = new THREE.InstancedMesh(unitBox, new THREE.MeshStandardMaterial({ color: 0x2b3139, metalness: 0.7, roughness: 0.42 }), servers.length);
+const bezelMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ map: bezelTex, metalness: 0.5, roughness: 0.45 }), servers.length);
+bodyMesh.castShadow = true;
+servers.forEach((s, k) => {
+  const h = s.T.h * U - 0.002;
+  const zc = RD / 2 - 0.06 - SD / 2;
+  bodyMesh.setMatrixAt(k, rackMatrix(s.rack, 0, localY(s.u, s.T.h), zc, SW, h, SD));
+  bezelMesh.setMatrixAt(k, rackMatrix(s.rack, 0, localY(s.u, s.T.h), RD / 2 - 0.059, SW, h, 1));
+  bezelMesh.setColorAt(k, tmpC.set(0xffffff));
+  s.inst = k;
+});
+bezelMesh.instanceColor.needsUpdate = true;
+scene.add(bodyMesh, bezelMesh);
+pickables.push(bezelMesh, bodyMesh);
+
+// 블랭크 패널
+const blankMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshStandardMaterial({ map: blankTex, metalness: 0.6, roughness: 0.5 }), blanks.length);
+blanks.forEach((b, k) => blankMesh.setMatrixAt(k, rackMatrix(b.rack, 0, localY(b.u, 1), RD / 2 - 0.059, SW, U - 0.001, 1)));
+scene.add(blankMesh);
+
+// LED (InstancedMesh, 톤매핑 없이 밝게 → 블룸)
+const ledList = [];   // {s, kind:'status'|'act'|'gpu', gi}
+for (const s of servers) {
+  const h = s.T.h * U;
+  const yTop = localY(s.u, s.T.h) + h / 2 - Math.min(0.012, h * 0.3);
+  const z = RD / 2 - 0.0585;
+  s.leds.push(ledList.push({ s, kind: 'status', x: -SW / 2 + 0.045, y: yTop, z }) - 1);
+  s.leds.push(ledList.push({ s, kind: 'act', x: -SW / 2 + 0.06, y: yTop, z }) - 1);
+  if (s.T.gpus) for (let gi = 0; gi < s.T.gpus; gi++)
+    s.leds.push(ledList.push({ s, kind: 'gpu', gi, x: -0.16 + gi * 0.046, y: localY(s.u, s.T.h) - h / 2 + 0.03, z, w: 0.03 }) - 1);
+  if (s.type === 'switch') for (let p = 0; p < 12; p++)
+    s.leds.push(ledList.push({ s, kind: 'port', gi: p, x: -0.12 + p * 0.022, y: yTop - 0.004, z, w: 0.006 }) - 1);
+}
+const ledMesh = new THREE.InstancedMesh(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ toneMapped: false }), ledList.length);
+ledList.forEach((l, k) => {
+  ledMesh.setMatrixAt(k, rackMatrix(l.s.rack, l.x, l.y, l.z, l.w || 0.008, 0.006, 1));
+  ledMesh.setColorAt(k, tmpC.setRGB(0, 0, 0));
+});
+scene.add(ledMesh);
+
+// 선택·호버 테두리
+const edgeGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(1, 1, 1));
+const selBox = new THREE.LineSegments(edgeGeo, new THREE.LineBasicMaterial({ color: new THREE.Color(0.4, 1.6, 2.4), toneMapped: false }));
+const hovBox = new THREE.LineSegments(edgeGeo, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.55 }));
+selBox.matrixAutoUpdate = hovBox.matrixAutoUpdate = false;
+selBox.visible = hovBox.visible = false;
+scene.add(selBox, hovBox);
+function boxFor(target, line) {
+  if (!target) { line.visible = false; return; }
+  if (target.rack && target.T) {  // 장비
+    const s = target;
+    line.matrix.copy(rackMatrix(s.rack, 0, localY(s.u, s.T.h), RD / 2 - 0.06 - SD / 2 + 0.01, SW + 0.02, s.T.h * U + 0.008, SD + 0.04));
+  } else {                        // 랙
+    line.matrix.copy(rackMatrix(target, 0, RH / 2, 0, RW + 0.03, RH + 0.03, RD + 0.03));
+  }
+  line.visible = true;
+}
+
+// ---------------- 공기 흐름 입자 ----------------
+const AIR_N = 2600;
+const airGeo = new THREE.BufferGeometry();
+const airPos = new Float32Array(AIR_N * 3), airCol = new Float32Array(AIR_N * 3);
+airGeo.setAttribute('position', new THREE.BufferAttribute(airPos, 3));
+airGeo.setAttribute('color', new THREE.BufferAttribute(airCol, 3));
+const dotTex = canvasTex(32, 32, (g) => { const r = g.createRadialGradient(16, 16, 0, 16, 16, 16); r.addColorStop(0, 'rgba(255,255,255,1)'); r.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = r; g.fillRect(0, 0, 32, 32); });
+const air = new THREE.Points(airGeo, new THREE.PointsMaterial({ size: 0.03, map: dotTex, vertexColors: true, transparent: true, opacity: 0.55, depthWrite: false, blending: THREE.AdditiveBlending }));
+scene.add(air);
+const parts = Array.from({ length: AIR_N }, () => ({ t: Math.random(), rack: racks[Math.floor(Math.random() * racks.length)], ox: (Math.random() - 0.5) * RW * 0.8, h: BASE + 0.1 + Math.random() * (RACK_U * U - 0.1), sp: 0.06 + Math.random() * 0.05, j: Math.random() }));
+const COLD = new THREE.Color(0.25, 0.6, 1.4), HOT = new THREE.Color(1.6, 0.45, 0.15);
+function updateAir(dt) {
+  for (let k = 0; k < AIR_N; k++) {
+    const p = parts[k];
+    p.t += dt * p.sp * (0.6 + p.rack.heat * 0.8);
+    if (p.t > 1) { p.t -= 1; p.rack = racks[Math.floor(Math.random() * racks.length)]; p.ox = (Math.random() - 0.5) * RW * 0.8; p.h = BASE + 0.1 + Math.random() * (RACK_U * U - 0.1); }
+    const r = p.rack, dir = r.row === 0 ? 1 : -1;   // 랙 앞쪽 방향(z)
+    const fx = r.group.position.x + p.ox * dir;
+    let x = fx, y, z, c;
+    const t = p.t;
+    if (t < 0.3) {          // 바닥 타공에서 올라와 랙 앞으로
+      const a = t / 0.3;
+      y = 0.02 + a * p.h; z = dir * (0.05 + (1 - (1 - a) * (1 - a)) * (AISLE / 2 - 0.08)) * 1;
+      z = r.group.position.z + dir * (RD / 2 + (AISLE / 2) * (1 - a) + 0.02) ;
+      c = 0;
+    } else if (t < 0.55) {  // 장비를 통과 (앞→뒤)
+      const a = (t - 0.3) / 0.25;
+      y = p.h; z = r.group.position.z + dir * (RD / 2 - a * RD);
+      c = a;
+    } else {                // 뒤 통로로 나가 천장으로
+      const a = (t - 0.55) / 0.45;
+      y = p.h + a * a * (3.3 - p.h); z = r.group.position.z - dir * (RD / 2 + a * 1.1 + p.j * 0.2);
+      c = 1;
+    }
+    airPos[k * 3] = x; airPos[k * 3 + 1] = y; airPos[k * 3 + 2] = z;
+    tmpC.copy(COLD).lerp(HOT, c * Math.min(1, 0.25 + r.heat));
+    const fade = t > 0.85 ? (1 - t) / 0.15 : (t < 0.05 ? t / 0.05 : 1);
+    airCol[k * 3] = tmpC.r * fade; airCol[k * 3 + 1] = tmpC.g * fade; airCol[k * 3 + 2] = tmpC.b * fade;
+  }
+  airGeo.attributes.position.needsUpdate = true;
+  airGeo.attributes.color.needsUpdate = true;
+}
+
+// ---------------- 시뮬레이션 ----------------
+const alerts = [];
+const fmtTime = d => d.toTimeString().slice(0, 8);
+function pushAlert(level, target, text) {
+  alerts.unshift({ level, target, text, at: new Date() });
+  if (alerts.length > 30) alerts.pop();
+  renderAlerts();
+}
+const jobs = racks.map(() => ({ target: 0.5, until: 0 }));
+function simTick(now) {
+  racks.forEach((r, ri) => {
+    const j = jobs[ri];
+    if (now > j.until) {   // 랙 단위 작업 부하가 주기적으로 바뀐다
+      j.target = r.kind === 'gpu' ? 0.55 + rnd() * 0.45 : r.kind === 'net' ? 0.3 + rnd() * 0.4 : 0.15 + rnd() * 0.7;
+      j.until = now + 6000 + rnd() * 14000;
+    }
+  });
+  for (const s of servers) {
+    const r = s.rack, j = jobs[racks.indexOf(r)];
+    if (s.fault && now > s.faultUntil) {
+      if (s.fault === 'reboot') pushAlert('info', s, `${s.host} 재부팅 완료`);
+      s.fault = null;
+    }
+    if (!s.fault && now > 4000 && rnd() < 0.0009) {
+      const f = rnd();
+      s.fault = f < 0.45 ? 'fan' : f < 0.7 ? 'offline' : 'disk';
+      if (s.type === 'storage' && s.fault === 'fan') s.fault = 'disk';
+      s.faultUntil = now + 25000 + rnd() * 35000;
+      pushAlert(s.fault === 'offline' ? 'crit' : 'warn', s, `${s.host} ${{ fan: '팬 이상 — 온도 상승', offline: '응답 없음', disk: '디스크 SMART 경고' }[s.fault]}`);
+    }
+    const tgt = s.fault === 'offline' || s.fault === 'reboot' ? 0 : Math.min(1, Math.max(0.02, j.target + (rnd() - 0.5) * 0.25));
+    s.load += (tgt - s.load) * 0.15 + (rnd() - 0.5) * 0.03;
+    s.load = Math.min(1, Math.max(0, s.load));
+    const inlet = r.inletBase + Math.sin(now / 60000 + r.index) * 0.6;
+    s.inlet = inlet;
+    const fanPenalty = s.fault === 'fan' ? 26 : 0;
+    const tt = s.fault === 'offline' || s.fault === 'reboot' ? inlet + 2 : inlet + 8 + s.load * s.T.heat * 0.55 + fanPenalty;
+    s.temp += (tt - s.temp) * 0.12 + (rnd() - 0.5) * 0.3;
+    s.power = s.fault === 'offline' ? 0 : s.T.idle + (s.T.max - s.T.idle) * s.load;
+    const prev = s.status;
+    s.status = s.fault === 'offline' ? 'off' : s.fault === 'reboot' ? 'boot' : s.temp >= s.T.crit ? 'crit' : (s.temp >= s.T.warn || s.fault) ? 'warn' : 'ok';
+    if (prev !== s.status && s.status === 'crit') pushAlert('crit', s, `${s.host} 온도 위험 ${s.temp.toFixed(1)}°C`);
+    if (s.T.gpus) s.gpuLoad = Array.from({ length: s.T.gpus }, (_, g) => Math.min(1, Math.max(0, s.load + Math.sin(now / 900 + g * 1.7 + s.phase) * 0.08)));
+    s.hist.push([s.load, s.temp]); if (s.hist.length > 120) s.hist.shift();
+  }
+  for (const r of racks) {
+    r.power = r.servers.reduce((a, s) => a + s.power, 0);
+    r.avgTemp = r.servers.reduce((a, s) => a + s.temp, 0) / r.servers.length;
+    r.heat = Math.min(1, r.power / 30);
+  }
+  applyExternal();
+  renderSummary();
+  if (selected) renderDetail();
+  paintBezels();
+}
+
+// 외부 데이터 연결: ?data=URL 로 JSON을 5초마다 읽어 덮어쓴다.
+// 형식: { "A01-U03": { "load":0.8, "temp":71.2, "power":8.1, "status":"ok" }, ... }
+const DATA_URL = new URLSearchParams(location.search).get('data');
+let external = null;
+if (DATA_URL) {
+  const pull = () => fetch(DATA_URL, { cache: 'no-store' }).then(r => r.json()).then(j => { external = j; }).catch(() => {});
+  pull(); setInterval(pull, 5000);
+}
+function applyExternal() {
+  if (!external) return;
+  for (const s of servers) {
+    const e = external[s.id]; if (!e) continue;
+    if (e.load != null) s.load = e.load;
+    if (e.temp != null) s.temp = e.temp;
+    if (e.power != null) s.power = e.power;
+    if (e.status) s.status = e.status;
+  }
+}
+
+// ---------------- 색상 모드 ----------------
+let mode = 'status';
+const RAMP = [[0, [0.15, 0.35, 1]], [0.35, [0.1, 0.9, 0.9]], [0.6, [0.4, 1, 0.3]], [0.8, [1, 0.8, 0.1]], [1, [1, 0.15, 0.1]]];
+function ramp(v, out) {
+  v = Math.min(1, Math.max(0, v));
+  for (let i = 1; i < RAMP.length; i++) if (v <= RAMP[i][0]) {
+    const [a, ca] = RAMP[i - 1], [b, cb] = RAMP[i], f = (v - a) / (b - a);
+    return out.setRGB(ca[0] + (cb[0] - ca[0]) * f, ca[1] + (cb[1] - ca[1]) * f, ca[2] + (cb[2] - ca[2]) * f);
+  }
+  return out.setRGB(...RAMP[RAMP.length - 1][1]);
+}
+const MODE_INFO = {
+  temp: { name: '장비 온도', lo: '20°C', hi: '95°C', v: s => (s.temp - 20) / 75 },
+  load: { name: '부하', lo: '0%', hi: '100%', v: s => s.load },
+  power: { name: '장비 전력', lo: '0 kW', hi: '10 kW', v: s => Math.sqrt(s.power / 10) },
+};
+function paintBezels() {
+  const mi = MODE_INFO[mode];
+  for (const s of servers) {
+    if (!mi) bezelMesh.setColorAt(s.inst, tmpC.setRGB(s.status === 'off' ? 0.45 : 1, s.status === 'off' ? 0.45 : 1, s.status === 'off' ? 0.45 : 1));
+    else { ramp(mi.v(s), tmpC); if (s.status === 'off') tmpC.multiplyScalar(0.3); bezelMesh.setColorAt(s.inst, tmpC); }
+  }
+  bezelMesh.instanceColor.needsUpdate = true;
+}
+function setMode(m) {
+  mode = m;
+  document.querySelectorAll('#modes button').forEach(b => b.classList.toggle('on', b.dataset.m === m));
+  const mi = MODE_INFO[m];
+  $('legend').style.display = mi ? '' : 'none';
+  if (mi) {
+    $('legLo').textContent = mi.lo; $('legHi').textContent = mi.hi; $('legName').textContent = mi.name;
+    $('legGrad').style.background = 'linear-gradient(90deg,' + RAMP.map(([p, c]) => `rgb(${c.map(x => Math.round(x * 255)).join(',')}) ${p * 100}%`).join(',') + ')';
+  }
+  paintBezels();
+}
+document.querySelectorAll('#modes button').forEach(b => b.onclick = () => setMode(b.dataset.m));
+
+// LED 점멸 (매 프레임)
+const LED_C = { ok: [0.1, 2.2, 0.5], warn: [2.4, 1.3, 0.05], crit: [2.8, 0.15, 0.1], off: [0.05, 0.05, 0.05], boot: [0.3, 0.8, 2.6] };
+function updateLeds(t) {
+  const dim = mode === 'status' ? 1 : 0.35;
+  for (let k = 0; k < ledList.length; k++) {
+    const l = ledList[k], s = l.s;
+    let c;
+    if (l.kind === 'status') {
+      c = LED_C[s.status];
+      if ((s.status === 'crit' || s.status === 'boot') && Math.sin(t * 8) < 0) c = LED_C.off;
+    } else if (l.kind === 'act') {
+      const on = s.status !== 'off' && Math.sin(t * (4 + s.load * 30) + s.phase) > 0.2 - s.load * 0.6;
+      c = on ? [0.2, 1.8, 0.4] : LED_C.off;
+    } else if (l.kind === 'gpu') {
+      const v = s.gpuLoad ? s.gpuLoad[l.gi] : s.load;
+      c = s.status === 'off' ? LED_C.off : [0.2 + v * 2.2, 1.6 - v * 0.8, 2.2 - v * 2.1];
+    } else { // 스위치 포트
+      const on = s.status !== 'off' && Math.sin(t * (6 + l.gi * 1.3) + s.phase * 3 + l.gi) > 0.4 - s.load;
+      c = on ? (l.gi % 5 === 0 ? [2.2, 1.3, 0.1] : [0.2, 2.0, 0.4]) : LED_C.off;
+    }
+    ledMesh.setColorAt(k, tmpC.setRGB(c[0] * dim, c[1] * dim, c[2] * dim));
+  }
+  ledMesh.instanceColor.needsUpdate = true;
+}
+
+// ---------------- UI ----------------
+const STATUS_TXT = { ok: '정상', warn: '주의', crit: '위험', off: '꺼짐', boot: '재부팅 중' };
+const STATUS_COL = { ok: 'var(--ok)', warn: 'var(--warn)', crit: 'var(--crit)', off: 'var(--off)', boot: 'var(--acc)' };
+function renderSummary() {
+  const it = servers.reduce((a, s) => a + s.power, 0);
+  const avgIn = racks.reduce((a, r) => a + r.inletBase, 0) / racks.length;
+  const on = servers.filter(s => s.status !== 'off');
+  const avgLoad = on.reduce((a, s) => a + s.load, 0) / Math.max(1, on.length);
+  $('kPower').textContent = it.toFixed(1);
+  $('kPue').textContent = (1.18 + avgIn * 0.004 + (1 - avgLoad) * 0.05).toFixed(2);
+  $('kInlet').textContent = avgIn.toFixed(1);
+  $('kLoad').textContent = Math.round(avgLoad * 100);
+  const cnt = { ok: 0, warn: 0, crit: 0, off: 0, boot: 0 };
+  servers.forEach(s => cnt[s.status]++);
+  $('statusCounts').innerHTML = ['ok', 'warn', 'crit', 'off'].map(k => `<span><i class="dot" style="background:${STATUS_COL[k]}"></i>${STATUS_TXT[k]} ${cnt[k] + (k === 'off' ? cnt.boot : 0)}</span>`).join('');
+}
+function renderAlerts() {
+  const ul = $('alerts');
+  if (!alerts.length) { ul.innerHTML = '<li class="empty">알림 없음</li>'; return; }
+  ul.innerHTML = alerts.slice(0, 12).map((a, i) => `<li class="${a.level}" data-i="${i}"><time>${fmtTime(a.at)}</time>${a.text}</li>`).join('');
+  ul.querySelectorAll('li').forEach(li => li.onclick = () => { const a = alerts[+li.dataset.i]; select(a.target); focusOn(a.target); });
+}
+
+let selected = null;
+function select(t) {
+  selected = t;
+  boxFor(t, selBox);
+  $('right').classList.toggle('hidden', !t);
+  if (t) renderDetail();
+}
+function kv(k, v) { return `<div class="rowkv"><span>${k}</span><span>${v}</span></div>`; }
+function renderDetail() {
+  const p = $('right');
+  const t = selected;
+  if (t.T) {
+    const s = t;
+    const temps = s.T;
+    p.innerHTML = `
+      <div class="title">${s.host}</div>
+      <div class="sub">${s.T.name} · 랙 ${s.rack.id} · U${s.u}${s.T.h > 1 ? '–' + (s.u + s.T.h - 1) : ''}</div>
+      ${kv('상태', `<span style="color:${STATUS_COL[s.status]}">● ${STATUS_TXT[s.status]}</span>${s.fault && s.fault !== 'reboot' ? ' · ' + { fan: '팬 이상', offline: '응답 없음', disk: '디스크 경고' }[s.fault] : ''}`)}
+      ${kv('부하', Math.round(s.load * 100) + '%')}<div class="bar"><i style="width:${s.load * 100}%"></i></div>
+      ${kv('온도', `${s.temp.toFixed(1)}°C <span style="color:var(--dim)">(주의 ${temps.warn} / 위험 ${temps.crit})</span>`)}
+      <div class="bar"><i style="width:${Math.min(100, (s.temp - 20) / (temps.crit + 5 - 20) * 100)}%;background:${s.temp >= temps.crit ? 'var(--crit)' : s.temp >= temps.warn ? 'var(--warn)' : 'var(--ok)'}"></i></div>
+      ${kv('전력', s.power.toFixed(2) + ' kW')}
+      ${kv('흡기 온도', (s.inlet || 0).toFixed(1) + '°C')}
+      ${kv('관리 IP', s.ip)}
+      ${kv('가동 시간', s.uptime + '일')}
+      ${s.gpuLoad ? kv('GPU 사용률', s.gpuLoad.map(v => Math.round(v * 100)).join(' · ')) : ''}
+      <canvas class="spark" id="spark" width="560" height="140"></canvas>
+      <div style="color:var(--dim);font-size:11px">최근 60초 · <span style="color:var(--acc)">━ 부하</span> <span style="color:#ff8a4d">━ 온도</span></div>
+      <div class="btns"><button id="bFocus">다가가기</button><button id="bRack">랙 보기</button><button id="bReboot" ${s.status === 'off' || s.fault === 'reboot' ? 'disabled' : ''}>재부팅</button></div>`;
+    drawSpark(s);
+    $('bFocus').onclick = () => focusOn(s);
+    $('bRack').onclick = () => { select(s.rack); focusOn(s.rack); };
+    $('bReboot').onclick = () => { s.fault = 'reboot'; s.faultUntil = performance.now() + 7000; pushAlert('info', s, `${s.host} 재부팅 요청`); renderDetail(); };
+  } else {
+    const r = t;
+    const usedU = r.servers.reduce((a, s) => a + s.T.h, 0);
+    p.innerHTML = `
+      <div class="title">랙 ${r.id}</div>
+      <div class="sub">${KIND_NAME[r.kind]} · ${r.row === 0 ? 'A' : 'B'}열 ${r.index + 1}번 · 42U</div>
+      ${kv('전력', `${r.power.toFixed(1)} kW <span style="color:var(--dim)">/ 30 kW</span>`)}<div class="bar"><i style="width:${Math.min(100, r.power / 30 * 100)}%"></i></div>
+      ${kv('사용 U', `${usedU} / ${RACK_U}`)}<div class="bar"><i style="width:${usedU / RACK_U * 100}%"></i></div>
+      ${kv('흡기 온도', r.inletBase.toFixed(1) + '°C')}
+      ${kv('평균 장비 온도', r.avgTemp.toFixed(1) + '°C')}
+      ${kv('장비 수', r.servers.length + '대')}
+      <ul class="mini">${r.servers.slice().sort((a, b) => b.u - a.u).map((s, i) => `<li data-id="${s.id}"><span><i class="dot" style="background:${STATUS_COL[s.status]}"></i>U${String(s.u).padStart(2, '0')} ${s.host}</span><span>${Math.round(s.load * 100)}% · ${s.temp.toFixed(0)}°</span></li>`).join('')}</ul>
+      <div class="btns"><button id="bFocus">다가가기</button><button id="bDoor">${r.doorOpen ? '문 닫기' : '문 열기'}</button></div>`;
+    p.querySelectorAll('.mini li').forEach(li => li.onclick = () => select(servers.find(s => s.id === li.dataset.id)));
+    $('bFocus').onclick = () => focusOn(r);
+    $('bDoor').onclick = () => { r.doorOpen = !r.doorOpen; renderDetail(); };
+  }
+}
+function drawSpark(s) {
+  const c = $('spark'); if (!c) return;
+  const g = c.getContext('2d'), w = c.width, h = c.height;
+  g.clearRect(0, 0, w, h);
+  g.strokeStyle = 'rgba(120,160,210,.12)'; g.lineWidth = 1;
+  for (let i = 1; i < 4; i++) { g.beginPath(); g.moveTo(0, h * i / 4); g.lineTo(w, h * i / 4); g.stroke(); }
+  const line = (f, col) => {
+    g.strokeStyle = col; g.lineWidth = 3; g.beginPath();
+    s.hist.forEach((v, i) => { const x = w - (s.hist.length - 1 - i) * (w / 119), y = h - 6 - f(v) * (h - 12); i ? g.lineTo(x, y) : g.moveTo(x, y); });
+    g.stroke();
+  };
+  line(v => v[0], '#4cc3ff');
+  line(v => Math.min(1, Math.max(0, (v[1] - 20) / 80)), '#ff8a4d');
+}
+
+// ---------------- 카메라 이동 ----------------
+let fly = null;
+function flyTo(pos, target, ms = 900) {
+  fly = { p0: camera.position.clone(), t0: controls.target.clone(), p1: pos, t1: target, start: performance.now(), ms };
+}
+function focusOn(t) {
+  const r = t.T ? t.rack : t;
+  const front = new THREE.Vector3(0, 0, 1).applyQuaternion(r.group.quaternion);
+  const center = t.T ? new THREE.Vector3(0, localY(t.u, t.T.h), RD / 2).applyMatrix4(r.group.matrixWorld) : new THREE.Vector3(0, RH / 2, RD / 2).applyMatrix4(r.group.matrixWorld);
+  const dist = t.T ? 0.75 + t.T.h * 0.05 : AISLE - 0.25;
+  const side = new THREE.Vector3(front.z, 0, -front.x).multiplyScalar(t.T ? 0.25 : 0.6);
+  flyTo(center.clone().add(front.multiplyScalar(dist)).add(side).add(new THREE.Vector3(0, t.T ? 0.12 : 0.45, 0)), center);
+}
+$('tgReset').onclick = () => { select(null); flyTo(HOME.pos.clone(), HOME.target.clone()); };
+
+// ---------------- 토글 ----------------
+let airOn = true, doorsOpen = false;
+$('tgAir').onclick = e => { airOn = !airOn; air.visible = airOn; e.target.classList.toggle('on', airOn); };
+$('tgDoor').onclick = e => { doorsOpen = !doorsOpen; racks.forEach(r => r.doorOpen = doorsOpen); e.target.classList.toggle('on', doorsOpen); if (selected && !selected.T) renderDetail(); };
+$('tgTour').onclick = e => { controls.autoRotate = !controls.autoRotate; e.target.classList.toggle('on', controls.autoRotate); };
+
+// ---------------- 선택 (레이캐스트) ----------------
+const ray = new THREE.Raycaster(), mouse = new THREE.Vector2();
+function pick(ev) {
+  const rect = renderer.domElement.getBoundingClientRect();
+  mouse.set((ev.clientX - rect.left) / rect.width * 2 - 1, -(ev.clientY - rect.top) / rect.height * 2 + 1);
+  ray.setFromCamera(mouse, camera);
+  const hits = ray.intersectObjects(pickables, false);
+  // 장비가 랙 상자보다 우선
+  const dev = hits.find(h => (h.object === bezelMesh || h.object === bodyMesh) && h.instanceId != null);
+  const first = hits[0] && hits[0].object.userData.rack;
+  if (dev && (!first || servers[dev.instanceId].rack === first)) return servers[dev.instanceId];
+  const rk = hits.find(h => h.object.userData.rack);
+  return rk ? rk.object.userData.rack : null;
+}
+const tip = $('tip');
+let hovered = null, downAt = null;
+renderer.domElement.addEventListener('pointermove', ev => {
+  if (ev.buttons) { tip.style.display = 'none'; return; }
+  const t = pick(ev);
+  hovered = t;
+  boxFor(t && t !== selected ? t : null, hovBox);
+  renderer.domElement.style.cursor = t ? 'pointer' : '';
+  if (!t) { tip.style.display = 'none'; return; }
+  tip.innerHTML = t.T
+    ? `<b>${t.host}</b> · <span style="color:${STATUS_COL[t.status]}">${STATUS_TXT[t.status]}</span><br>${Math.round(t.load * 100)}% · ${t.temp.toFixed(1)}°C · ${t.power.toFixed(2)} kW`
+    : `<b>랙 ${t.id}</b> · ${KIND_NAME[t.kind]}<br>${t.power.toFixed(1)} kW · 장비 ${t.servers.length}대`;
+  tip.style.display = 'block';
+  tip.style.left = Math.min(innerWidth - tip.offsetWidth - 8, ev.clientX + 14) + 'px';
+  tip.style.top = (ev.clientY + 14) + 'px';
+});
+renderer.domElement.addEventListener('pointerdown', ev => { downAt = [ev.clientX, ev.clientY]; });
+renderer.domElement.addEventListener('pointerup', ev => {
+  if (!downAt || Math.hypot(ev.clientX - downAt[0], ev.clientY - downAt[1]) > 5 || ev.button !== 0) return;
+  select(pick(ev));
+});
+renderer.domElement.addEventListener('dblclick', ev => { const t = pick(ev); if (t) { select(t); focusOn(t); } });
+renderer.domElement.addEventListener('pointerleave', () => { tip.style.display = 'none'; hovBox.visible = false; });
+addEventListener('keydown', e => { if (e.key === 'Escape') select(null); });
+
+// ---------------- 루프 ----------------
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight; camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight); composer.setSize(innerWidth, innerHeight);
+});
+const ease = x => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+let last = performance.now(), lastSim = 0;
+setMode('status');
+simTick(0);
+function frame(now) {
+  const dt = Math.min(0.05, (now - last) / 1000); last = now;
+  if (now - lastSim > 500) { lastSim = now; simTick(now); $('clock').textContent = fmtTime(new Date()); }
+  if (fly) {
+    const a = Math.min(1, (now - fly.start) / fly.ms), e = ease(a);
+    camera.position.lerpVectors(fly.p0, fly.p1, e);
+    controls.target.lerpVectors(fly.t0, fly.t1, e);
+    if (a >= 1) fly = null;
+  }
+  for (const r of racks) {
+    const goal = r.doorOpen ? -1.75 : 0;
+    if (Math.abs(r.doorAngle - goal) > 0.001) { r.doorAngle += (goal - r.doorAngle) * Math.min(1, dt * 6); r.pivot.rotation.y = r.doorAngle; }
+  }
+  if (airOn) updateAir(dt);
+  updateLeds(now / 1000);
+  if (selected && selected.T && Math.floor(now / 500) !== Math.floor((now - dt * 1000) / 500)) drawSpark(selected);
+  controls.update();
+  composer.render();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+window.__rack = { servers, racks, select, focusOn, setMode,
+  screenOf: s => { const v = new THREE.Vector3(0, localY(s.u, s.T.h), RD / 2).applyMatrix4(s.rack.group.matrixWorld).project(camera); return [(v.x + 1) / 2 * innerWidth, (1 - v.y) / 2 * innerHeight]; } };   // 테스트용
+</script>
+</body>
+</html>
