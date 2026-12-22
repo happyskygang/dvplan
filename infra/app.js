@@ -174,27 +174,9 @@ function build() {
   });
   const pad = 0.3, plateZ = RD / 2 + 0.55;
   box(world, rackW + pad * 2, 0.04, RD + 1.1, rackW / 2, -0.02, 0, mat(COLOR.plate), { cast: false });
-  label('zone', '베어메탈 서버 (Kubernetes)', new THREE.Vector3(rackW / 2, 0, plateZ), 3, { shift: [0, 14] });
+  label('zone', m.minioNodes.length ? `베어메탈 서버 (k8s), MinIO ${m.minioNodes.length}대` : '베어메탈 서버 (k8s)', new THREE.Vector3(rackW / 2, 0, plateZ), 3, { shift: [0, 14] });
 
-  // 2) MinIO 용량 막대: 랙 위에 얹는다. 전체 길이 = 쓸 수 있는 용량, 색 = 파트별 사용량
-  const minio = { kind: 'minio', id: 'all' }, beamY = rackTop + 0.06, BH = 0.3, BD = 0.5;
-  m.parts.forEach(p => { p.layer = null; });
-  if (m.minioNodes.length) {
-    const cap = Math.max(m.usableTB, m.usedTB, 1), L = rackW - 0.08, z = RD / 2 - BD / 2;
-    box(world, rackW, 0.06, BD + 0.08, rackW / 2, beamY, z, mat(COLOR.minio), { obj: minio });
-    let x = 0.04;
-    for (const p of m.parts) {
-      const w = p.usedTB / cap * L; if (w <= 0) continue;
-      p.layer = box(world, w, BH, BD, x + w / 2, beamY + 0.03 + BH / 2, z, mat(p.color), { obj: p });
-      if (w > L * 0.18) label('on', `${esc(p.name)} ${num(p.usedTB)}TB`, new THREE.Vector3(x + w / 2, beamY + 0.03 + BH / 2, RD / 2), -1, { half: w / 2 });
-      x += w;
-    }
-    const free = L + 0.04 - x;
-    if (free > 0.01) box(world, free, BH, BD, x + free / 2, beamY + 0.03 + BH / 2, z, mat(0xffffff, { transparent: true, opacity: 0.55 }), { obj: minio, cast: false });
-    label('box', `<b>MinIO</b>${num(m.usedTB)} / ${num(m.usableTB)}TB 사용`, new THREE.Vector3(rackW / 2, beamY + BH + 0.1, RD / 2), 2, { shift: [0, -18] });
-  }
-
-  // 3) VM 플랫폼: 선반 한 칸 = 서비스 하나, 기둥 높이 = vCPU
+  // 2) VM 플랫폼: 선반 한 칸 = 서비스 하나, 기둥 높이 = vCPU
   const vx = rackW + 0.9, SH = 1.12, VZ = RD / 2 - VD / 2, TRAY = 0.2, GAP = 0.08;
   const maxCols = Math.max(8, Math.ceil(Math.max(0, ...m.services.map(s => s.vms.length)) / 3));
   const shelves = [];
@@ -237,12 +219,12 @@ function build() {
   box(world, vw + pad * 2, 0.04, RD + 1.1, vx + vw / 2, -0.02, 0, mat(COLOR.plate), { cast: false });
   label('zone', 'VM (받아서 쓰는 가상 서버)', new THREE.Vector3(vx + vw / 2, 0, plateZ), 3, { shift: [0, 14] });
 
-  const right = vx + vw + pad, lowU = Math.min(...m.nodes.map(n => n.u), 1e9), topAll = Math.max(rackTop + 0.75, cabH + 0.1), zf = RD / 2 + 0.6;
+  const right = vx + vw + pad, lowU = Math.min(...m.nodes.map(n => n.u), 1e9), topAll = Math.max(rackTop + 0.1, cabH + 0.1), zf = RD / 2 + 0.6;
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.ShadowMaterial({ opacity: 0.16 }));
   floor.rotation.x = -Math.PI / 2; floor.position.set(right / 2, -0.05, 0); floor.receiveShadow = true; world.add(floor);
   bounds = {
     all: new THREE.Box3(new THREE.Vector3(-pad, -0.1, -RD / 2), new THREE.Vector3(right, topAll, zf)),
-    disk: new THREE.Box3(new THREE.Vector3(0, lowU < 1e9 ? BASE + (lowU - 2) * UH : 0, 0), new THREE.Vector3(rackW, rackTop + 0.7, RD / 2 + 0.3)),
+    disk: new THREE.Box3(new THREE.Vector3(0, lowU < 1e9 ? BASE + (lowU - 2) * UH : 0, 0), new THREE.Vector3(rackW, rackTop + 0.1, RD / 2 + 0.3)),
     parts: new THREE.Box3(new THREE.Vector3(vx - 0.1, 0, RD / 2 - VD), new THREE.Vector3(right - 0.2, cabH + 0.1, RD / 2 + 0.3)),
   };
   sun.position.set(right / 2 - 5, 11, 9); sun.target.position.set(right / 2, 0, 0);
@@ -254,9 +236,7 @@ function build() {
 // 선택에 따라 색을 칠한다 (파트를 고르면 나머지는 회색)
 function paint() {
   const o = sel?.obj, k = o?.kind;
-  const partOn = p => !o || (k === 'part' ? o === p : k === 'service' || k === 'vm' ? o.part === p : true);
   const svcOn = s => !o || (k === 'part' ? o === s.part : k === 'service' ? o === s : k === 'vm' ? o.service === s : k !== 'minio');
-  for (const p of model.parts) if (p.layer) p.layer.material = mat(partOn(p) ? p.color : COLOR.dim);
   for (const s of model.services) {
     const c = mat(svcOn(s) ? s.part.color : COLOR.dim);
     s.base.material = c; s.cage.forEach(b => { b.material = c; });

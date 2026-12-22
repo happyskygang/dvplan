@@ -7,56 +7,54 @@
     {"id": "R3", "name": "랙 3", "units": 42}
   ],
   "parts": [
-    {"id": "infra", "name": "인프라 파트", "color": "#73802f"},
-    {"id": "dev", "name": "개발도구 파트", "color": "#1f8f80"},
-    {"id": "data", "name": "데이터 파트", "color": "#2f6fb0"},
-    {"id": "ai", "name": "AI 모델 파트", "color": "#7b5bb5"},
-    {"id": "svc", "name": "서비스 개발 파트", "color": "#c2568f"}
+    {"id": "part1", "name": "1파트", "color": "#73802f"},
+    {"id": "part2", "name": "2파트", "color": "#1f8f80"},
+    {"id": "part3", "name": "3파트", "color": "#7b5bb5"}
   ],
   "nodes": [
-    {"id": "sw-01", "rack": "R1", "u": 42, "h": 1, "role": "switch", "owner": "infra", "purpose": "랙 상단 네트워크 스위치"},
-    {"id": "sw-02", "rack": "R1", "u": 41, "h": 1, "role": "switch", "owner": "infra", "purpose": "랙 상단 네트워크 스위치"},
-    {"id": "sw-03", "rack": "R2", "u": 42, "h": 1, "role": "switch", "owner": "infra", "purpose": "랙 상단 네트워크 스위치"},
-    {"id": "sw-04", "rack": "R2", "u": 41, "h": 1, "role": "switch", "owner": "infra", "purpose": "랙 상단 네트워크 스위치"},
-    {"id": "sw-05", "rack": "R3", "u": 42, "h": 1, "role": "switch", "owner": "infra", "purpose": "랙 상단 네트워크 스위치"},
-    {"id": "sw-06", "rack": "R3", "u": 41, "h": 1, "role": "switch", "owner": "infra", "purpose": "랙 상단 네트워크 스위치"},
-    {"id": "bm-01", "rack": "R1", "u": 38, "h": 1, "role": "control-plane", "owner": "infra", "purpose": "k8s 제어", "cpu": 32, "memGB": 128, "workloads": ["kube-apiserver", "etcd"]},
-    {"id": "bm-02", "rack": "R2", "u": 38, "h": 1, "role": "control-plane", "owner": "infra", "purpose": "k8s 제어", "cpu": 32, "memGB": 128, "workloads": ["kube-apiserver", "etcd"]},
-    {"id": "bm-03", "rack": "R3", "u": 38, "h": 1, "role": "control-plane", "owner": "infra", "purpose": "k8s 제어", "cpu": 32, "memGB": 128, "workloads": ["kube-apiserver", "etcd"]},
-    {"id": "bm-04", "rack": "R1", "u": 30, "h": 2, "role": "worker", "owner": "infra", "purpose": "MinIO 저장소", "cpu": 64, "memGB": 256, "workloads": ["minio-0"], "drives": {"count": 12, "model": "NVMe 7.68TB", "sizeTB": 7.68}},
-    {"id": "bm-05", "rack": "R1", "u": 26, "h": 2, "role": "worker", "owner": "infra", "purpose": "MinIO 저장소", "cpu": 64, "memGB": 256, "workloads": ["minio-1"], "drives": {"count": 12, "model": "NVMe 7.68TB", "sizeTB": 7.68}},
-    {"id": "bm-06", "rack": "R1", "u": 22, "h": 2, "role": "worker", "owner": "infra", "purpose": "MinIO 저장소", "cpu": 64, "memGB": 256, "workloads": ["minio-2"], "drives": {"count": 12, "model": "NVMe 7.68TB", "sizeTB": 7.68}},
-    {"id": "bm-07", "rack": "R2", "u": 30, "h": 2, "role": "worker", "owner": "infra", "purpose": "MinIO 저장소", "cpu": 64, "memGB": 256, "workloads": ["minio-3"], "drives": {"count": 12, "model": "NVMe 7.68TB", "sizeTB": 7.68}},
-    {"id": "bm-08", "rack": "R2", "u": 26, "h": 2, "role": "worker", "owner": "infra", "purpose": "MinIO 저장소", "cpu": 64, "memGB": 256, "workloads": ["minio-4"], "drives": {"count": 12, "model": "NVMe 7.68TB", "sizeTB": 7.68}},
-    {"id": "bm-09", "rack": "R2", "u": 22, "h": 2, "role": "worker", "owner": "infra", "purpose": "MinIO 저장소", "cpu": 64, "memGB": 256, "workloads": ["minio-5"], "drives": {"count": 12, "model": "NVMe 7.68TB", "sizeTB": 7.68}},
-    {"id": "bm-10", "rack": "R3", "u": 30, "h": 2, "role": "worker", "owner": "infra", "purpose": "MinIO 저장소", "cpu": 64, "memGB": 256, "workloads": ["minio-6"], "drives": {"count": 12, "model": "NVMe 7.68TB", "sizeTB": 7.68}},
-    {"id": "bm-11", "rack": "R3", "u": 26, "h": 2, "role": "worker", "owner": "infra", "purpose": "MinIO 저장소", "cpu": 64, "memGB": 256, "workloads": ["minio-7"], "drives": {"count": 12, "model": "NVMe 7.68TB", "sizeTB": 7.68}},
-    {"id": "bm-12", "rack": "R3", "u": 22, "h": 2, "role": "worker", "owner": "infra", "purpose": "모니터링·공용 서비스", "cpu": 64, "memGB": 256, "workloads": ["prometheus", "grafana", "ingress"], "drives": {"count": 4, "model": "NVMe 3.84TB", "sizeTB": 3.84}}
+    {"id": "sw-01", "rack": "R1", "u": 42, "h": 1, "role": "switch", "owner": "part1", "purpose": "랙 상단 네트워크 스위치"},
+    {"id": "sw-02", "rack": "R1", "u": 41, "h": 1, "role": "switch", "owner": "part1", "purpose": "랙 상단 네트워크 스위치"},
+    {"id": "sw-03", "rack": "R2", "u": 42, "h": 1, "role": "switch", "owner": "part1", "purpose": "랙 상단 네트워크 스위치"},
+    {"id": "sw-04", "rack": "R2", "u": 41, "h": 1, "role": "switch", "owner": "part1", "purpose": "랙 상단 네트워크 스위치"},
+    {"id": "sw-05", "rack": "R3", "u": 42, "h": 1, "role": "switch", "owner": "part1", "purpose": "랙 상단 네트워크 스위치"},
+    {"id": "sw-06", "rack": "R3", "u": 41, "h": 1, "role": "switch", "owner": "part1", "purpose": "랙 상단 네트워크 스위치"},
+    {"id": "bm-01", "rack": "R1", "u": 38, "h": 1, "role": "control-plane", "owner": "part1", "purpose": "k8s 제어", "cpu": 32, "memGB": 128, "workloads": ["kube-apiserver", "etcd"]},
+    {"id": "bm-02", "rack": "R2", "u": 38, "h": 1, "role": "control-plane", "owner": "part1", "purpose": "k8s 제어", "cpu": 32, "memGB": 128, "workloads": ["kube-apiserver", "etcd"]},
+    {"id": "bm-03", "rack": "R3", "u": 38, "h": 1, "role": "control-plane", "owner": "part1", "purpose": "k8s 제어", "cpu": 32, "memGB": 128, "workloads": ["kube-apiserver", "etcd"]},
+    {"id": "bm-04", "rack": "R1", "u": 30, "h": 2, "role": "worker", "owner": "part1", "purpose": "MinIO 저장소", "cpu": 64, "memGB": 256, "workloads": ["minio-0"], "drives": {"count": 12, "model": "NVMe 7.68TB", "sizeTB": 7.68}},
+    {"id": "bm-05", "rack": "R1", "u": 26, "h": 2, "role": "worker", "owner": "part1", "purpose": "MinIO 저장소", "cpu": 64, "memGB": 256, "workloads": ["minio-1"], "drives": {"count": 12, "model": "NVMe 7.68TB", "sizeTB": 7.68}},
+    {"id": "bm-06", "rack": "R1", "u": 22, "h": 2, "role": "worker", "owner": "part1", "purpose": "MinIO 저장소", "cpu": 64, "memGB": 256, "workloads": ["minio-2"], "drives": {"count": 12, "model": "NVMe 7.68TB", "sizeTB": 7.68}},
+    {"id": "bm-07", "rack": "R2", "u": 30, "h": 2, "role": "worker", "owner": "part1", "purpose": "MinIO 저장소", "cpu": 64, "memGB": 256, "workloads": ["minio-3"], "drives": {"count": 12, "model": "NVMe 7.68TB", "sizeTB": 7.68}},
+    {"id": "bm-08", "rack": "R2", "u": 26, "h": 2, "role": "worker", "owner": "part1", "purpose": "MinIO 저장소", "cpu": 64, "memGB": 256, "workloads": ["minio-4"], "drives": {"count": 12, "model": "NVMe 7.68TB", "sizeTB": 7.68}},
+    {"id": "bm-09", "rack": "R2", "u": 22, "h": 2, "role": "worker", "owner": "part1", "purpose": "MinIO 저장소", "cpu": 64, "memGB": 256, "workloads": ["minio-5"], "drives": {"count": 12, "model": "NVMe 7.68TB", "sizeTB": 7.68}},
+    {"id": "bm-10", "rack": "R3", "u": 30, "h": 2, "role": "worker", "owner": "part1", "purpose": "MinIO 저장소", "cpu": 64, "memGB": 256, "workloads": ["minio-6"], "drives": {"count": 12, "model": "NVMe 7.68TB", "sizeTB": 7.68}},
+    {"id": "bm-11", "rack": "R3", "u": 26, "h": 2, "role": "worker", "owner": "part1", "purpose": "MinIO 저장소", "cpu": 64, "memGB": 256, "workloads": ["minio-7"], "drives": {"count": 12, "model": "NVMe 7.68TB", "sizeTB": 7.68}},
+    {"id": "bm-12", "rack": "R3", "u": 22, "h": 2, "role": "worker", "owner": "part1", "purpose": "모니터링·공용 서비스", "cpu": 64, "memGB": 256, "workloads": ["prometheus", "grafana", "ingress"], "drives": {"count": 4, "model": "NVMe 3.84TB", "sizeTB": 3.84}}
   ],
   "minio": {
-    "part": "infra",
+    "part": "part1",
     "pools": [
       {"name": "pool-1", "nodes": ["bm-04", "bm-05", "bm-06", "bm-07", "bm-08", "bm-09", "bm-10", "bm-11"], "setSize": 16, "parity": 4}
     ],
     "buckets": [
-      {"name": "raw-events", "part": "data", "purpose": "원본 로그 보관", "quotaTB": 160},
-      {"name": "warehouse", "part": "data", "purpose": "분석용 정제 데이터", "quotaTB": 90},
-      {"name": "datasets", "part": "ai", "purpose": "학습 데이터셋", "quotaTB": 100},
-      {"name": "checkpoints", "part": "ai", "purpose": "모델 체크포인트", "quotaTB": 60},
-      {"name": "ci-artifacts", "part": "dev", "purpose": "CI 캐시와 빌드 결과물", "quotaTB": 40},
-      {"name": "git-backup", "part": "dev", "purpose": "소스 저장소 백업", "quotaTB": 20},
-      {"name": "service-files", "part": "svc", "purpose": "서비스 첨부파일", "quotaTB": 30},
-      {"name": "db-backup", "part": "infra", "purpose": "DB와 설정 백업", "quotaTB": 20}
+      {"name": "raw-events", "part": "part3", "purpose": "원본 로그 보관", "quotaTB": 160},
+      {"name": "warehouse", "part": "part3", "purpose": "분석용 정제 데이터", "quotaTB": 90},
+      {"name": "datasets", "part": "part3", "purpose": "학습 데이터셋", "quotaTB": 100},
+      {"name": "checkpoints", "part": "part3", "purpose": "모델 체크포인트", "quotaTB": 60},
+      {"name": "ci-artifacts", "part": "part2", "purpose": "CI 캐시와 빌드 결과물", "quotaTB": 40},
+      {"name": "git-backup", "part": "part2", "purpose": "소스 저장소 백업", "quotaTB": 20},
+      {"name": "service-files", "part": "part3", "purpose": "서비스 첨부파일", "quotaTB": 30},
+      {"name": "db-backup", "part": "part1", "purpose": "DB와 설정 백업", "quotaTB": 20}
     ]
   },
   "services": [
-    {"id": "github", "name": "GitHub", "part": "dev", "purpose": "소스 저장소"},
-    {"id": "bitbucket", "name": "Bitbucket", "part": "dev", "purpose": "소스 저장소"},
-    {"id": "svn", "name": "SVN", "part": "dev", "purpose": "이전 소스 저장소"},
-    {"id": "ci", "name": "자체 CI", "part": "dev", "purpose": "빌드와 테스트 자동화", "cluster": "k8s"},
-    {"id": "analytics", "name": "데이터 분석", "part": "data", "purpose": "배치 수집과 분석 DB"},
-    {"id": "serving", "name": "모델 서빙", "part": "ai", "purpose": "사내 모델 API"},
-    {"id": "app", "name": "업무 서비스", "part": "svc", "purpose": "API와 DB"}
+    {"id": "github", "name": "GitHub", "part": "part2", "purpose": "소스 저장소"},
+    {"id": "bitbucket", "name": "Bitbucket", "part": "part2", "purpose": "소스 저장소"},
+    {"id": "svn", "name": "SVN", "part": "part2", "purpose": "이전 소스 저장소"},
+    {"id": "ci", "name": "자체 CI", "part": "part2", "purpose": "빌드와 테스트 자동화", "cluster": "k8s"},
+    {"id": "analytics", "name": "데이터 분석", "part": "part3", "purpose": "배치 수집과 분석 DB"},
+    {"id": "serving", "name": "모델 서빙", "part": "part3", "purpose": "사내 모델 API"},
+    {"id": "app", "name": "업무 서비스", "part": "part3", "purpose": "API와 DB"}
   ],
   "vms": [
     {"id": "github-1", "service": "github", "role": "주 서버", "vcpu": 16, "memGB": 128, "diskGB": 2000},
