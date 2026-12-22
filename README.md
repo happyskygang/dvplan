@@ -11,6 +11,7 @@
 | `hidden-word.html` | 히든 워드 | AI 출제 5문제 (오늘의 문제 / 연습) | 온라인 2~6명 (돌아가며 출제) |
 | `rect-count.html` | 네모 세기 | 오늘의 문제 5개 / 난이도별 연습 | 온라인 2~8명 스피드 경쟁 |
 | `data/hw-*.txt, hw-vecs.bin` | 히든 워드 단어 데이터 | | 명사 32,866개 + 256차원 int8 벡터 (8.4MB) |
+| `infra.html`, `infra/` | 인프라 구성 현황 3D ([설명](infra/README.md)) | - | - |
 | `server-rack.html` | 서버랙 3D 모니터 (`server-rack-3d` 브랜치) | 실시간 시뮬레이션 | - |
 | `vendor/three/` | Three.js r170 (MIT) | | CDN 없이 저장소에 포함 |
 | `net.js` | 공통 멀티플레이 모듈 | | PeerJS 방 만들기·참가, 생존 신호, 해시 |

@@ -1,0 +1,71 @@
+{
+  "title": "인프라 구성 현황",
+  "sample": true,
+  "racks": [
+    {"id": "R1", "name": "랙 1", "units": 24},
+    {"id": "R2", "name": "랙 2", "units": 24},
+    {"id": "R3", "name": "랙 3", "units": 24}
+  ],
+  "parts": [
+    {"id": "data", "name": "데이터 파트", "color": "#2f6fb0"},
+    {"id": "ai", "name": "AI 모델 파트", "color": "#7b5bb5"},
+    {"id": "svc", "name": "서비스 개발 파트", "color": "#1f8f80"},
+    {"id": "qa", "name": "품질 파트", "color": "#c2568f"},
+    {"id": "infra", "name": "인프라 파트", "color": "#73802f"}
+  ],
+  "nodes": [
+    {"id": "bm-01", "rack": "R1", "u": 22, "h": 1, "role": "control-plane", "owner": "infra", "purpose": "k8s 제어", "cpu": 32, "memGB": 128, "workloads": ["kube-apiserver", "etcd"]},
+    {"id": "bm-02", "rack": "R2", "u": 22, "h": 1, "role": "control-plane", "owner": "infra", "purpose": "k8s 제어", "cpu": 32, "memGB": 128, "workloads": ["kube-apiserver", "etcd"]},
+    {"id": "bm-03", "rack": "R3", "u": 22, "h": 1, "role": "control-plane", "owner": "infra", "purpose": "k8s 제어", "cpu": 32, "memGB": 128, "workloads": ["kube-apiserver", "etcd"]},
+    {"id": "bm-04", "rack": "R1", "u": 18, "h": 2, "role": "worker", "owner": "infra", "purpose": "MinIO 저장소", "cpu": 64, "memGB": 256, "workloads": ["minio-0"], "drives": {"count": 12, "model": "NVMe 7.68TB", "sizeTB": 7.68}},
+    {"id": "bm-05", "rack": "R1", "u": 14, "h": 2, "role": "worker", "owner": "infra", "purpose": "MinIO 저장소", "cpu": 64, "memGB": 256, "workloads": ["minio-1"], "drives": {"count": 12, "model": "NVMe 7.68TB", "sizeTB": 7.68}},
+    {"id": "bm-06", "rack": "R1", "u": 10, "h": 2, "role": "worker", "owner": "infra", "purpose": "MinIO 저장소", "cpu": 64, "memGB": 256, "workloads": ["minio-2"], "drives": {"count": 12, "model": "NVMe 7.68TB", "sizeTB": 7.68}},
+    {"id": "bm-07", "rack": "R2", "u": 18, "h": 2, "role": "worker", "owner": "infra", "purpose": "MinIO 저장소", "cpu": 64, "memGB": 256, "workloads": ["minio-3"], "drives": {"count": 12, "model": "NVMe 7.68TB", "sizeTB": 7.68}},
+    {"id": "bm-08", "rack": "R2", "u": 14, "h": 2, "role": "worker", "owner": "infra", "purpose": "MinIO 저장소", "cpu": 64, "memGB": 256, "workloads": ["minio-4"], "drives": {"count": 12, "model": "NVMe 7.68TB", "sizeTB": 7.68}},
+    {"id": "bm-09", "rack": "R2", "u": 10, "h": 2, "role": "worker", "owner": "infra", "purpose": "MinIO 저장소", "cpu": 64, "memGB": 256, "workloads": ["minio-5"], "drives": {"count": 12, "model": "NVMe 7.68TB", "sizeTB": 7.68}},
+    {"id": "bm-10", "rack": "R3", "u": 18, "h": 2, "role": "worker", "owner": "infra", "purpose": "MinIO 저장소", "cpu": 64, "memGB": 256, "workloads": ["minio-6"], "drives": {"count": 12, "model": "NVMe 7.68TB", "sizeTB": 7.68}},
+    {"id": "bm-11", "rack": "R3", "u": 14, "h": 2, "role": "worker", "owner": "infra", "purpose": "MinIO 저장소", "cpu": 64, "memGB": 256, "workloads": ["minio-7"], "drives": {"count": 12, "model": "NVMe 7.68TB", "sizeTB": 7.68}},
+    {"id": "bm-12", "rack": "R3", "u": 10, "h": 2, "role": "worker", "owner": "infra", "purpose": "모니터링·공용 서비스", "cpu": 64, "memGB": 256, "workloads": ["prometheus", "grafana", "ingress"], "drives": {"count": 4, "model": "NVMe 3.84TB", "sizeTB": 3.84}}
+  ],
+  "minio": {
+    "pools": [
+      {"name": "pool-1", "nodes": ["bm-04", "bm-05", "bm-06", "bm-07", "bm-08", "bm-09", "bm-10", "bm-11"], "setSize": 16, "parity": 4}
+    ],
+    "buckets": [
+      {"name": "raw-events", "part": "data", "purpose": "원본 로그 보관", "quotaTB": 160},
+      {"name": "warehouse", "part": "data", "purpose": "분석용 정제 데이터", "quotaTB": 90},
+      {"name": "datasets", "part": "ai", "purpose": "학습 데이터셋", "quotaTB": 100},
+      {"name": "checkpoints", "part": "ai", "purpose": "모델 체크포인트", "quotaTB": 60},
+      {"name": "service-files", "part": "svc", "purpose": "서비스 첨부파일", "quotaTB": 50},
+      {"name": "test-artifacts", "part": "qa", "purpose": "테스트 결과물", "quotaTB": 20},
+      {"name": "backup", "part": "infra", "purpose": "DB·설정 백업", "quotaTB": 60}
+    ]
+  },
+  "vms": [
+    {"id": "data-etl-1", "part": "data", "purpose": "배치 수집", "vcpu": 16, "memGB": 64, "diskGB": 500},
+    {"id": "data-etl-2", "part": "data", "purpose": "배치 수집", "vcpu": 16, "memGB": 64, "diskGB": 500},
+    {"id": "data-etl-3", "part": "data", "purpose": "배치 수집", "vcpu": 16, "memGB": 64, "diskGB": 500},
+    {"id": "data-db-1", "part": "data", "purpose": "분석 DB", "vcpu": 24, "memGB": 128, "diskGB": 2000},
+    {"id": "data-db-2", "part": "data", "purpose": "분석 DB", "vcpu": 24, "memGB": 128, "diskGB": 2000},
+    {"id": "data-note-1", "part": "data", "purpose": "노트북", "vcpu": 8, "memGB": 32, "diskGB": 200},
+    {"id": "ai-prep-1", "part": "ai", "purpose": "학습 전처리", "vcpu": 32, "memGB": 128, "diskGB": 1000},
+    {"id": "ai-prep-2", "part": "ai", "purpose": "학습 전처리", "vcpu": 32, "memGB": 128, "diskGB": 1000},
+    {"id": "ai-serve-1", "part": "ai", "purpose": "모델 서빙", "vcpu": 16, "memGB": 64, "diskGB": 300},
+    {"id": "ai-serve-2", "part": "ai", "purpose": "모델 서빙", "vcpu": 16, "memGB": 64, "diskGB": 300},
+    {"id": "ai-serve-3", "part": "ai", "purpose": "모델 서빙", "vcpu": 16, "memGB": 64, "diskGB": 300},
+    {"id": "svc-api-1", "part": "svc", "purpose": "API 서버", "vcpu": 8, "memGB": 16, "diskGB": 100},
+    {"id": "svc-api-2", "part": "svc", "purpose": "API 서버", "vcpu": 8, "memGB": 16, "diskGB": 100},
+    {"id": "svc-api-3", "part": "svc", "purpose": "API 서버", "vcpu": 8, "memGB": 16, "diskGB": 100},
+    {"id": "svc-api-4", "part": "svc", "purpose": "API 서버", "vcpu": 8, "memGB": 16, "diskGB": 100},
+    {"id": "svc-db-1", "part": "svc", "purpose": "서비스 DB", "vcpu": 16, "memGB": 64, "diskGB": 1000},
+    {"id": "svc-db-2", "part": "svc", "purpose": "서비스 DB", "vcpu": 16, "memGB": 64, "diskGB": 1000},
+    {"id": "svc-dev-1", "part": "svc", "purpose": "개발 환경", "vcpu": 8, "memGB": 32, "diskGB": 200},
+    {"id": "qa-run-1", "part": "qa", "purpose": "자동 테스트", "vcpu": 8, "memGB": 16, "diskGB": 100},
+    {"id": "qa-run-2", "part": "qa", "purpose": "자동 테스트", "vcpu": 8, "memGB": 16, "diskGB": 100},
+    {"id": "qa-run-3", "part": "qa", "purpose": "자동 테스트", "vcpu": 8, "memGB": 16, "diskGB": 100},
+    {"id": "qa-report-1", "part": "qa", "purpose": "테스트 리포트", "vcpu": 4, "memGB": 8, "diskGB": 100},
+    {"id": "ops-ci-1", "part": "infra", "purpose": "배포·CI", "vcpu": 16, "memGB": 32, "diskGB": 500},
+    {"id": "ops-bastion-1", "part": "infra", "purpose": "접속 관문", "vcpu": 4, "memGB": 8, "diskGB": 50},
+    {"id": "ops-log-1", "part": "infra", "purpose": "로그 수집", "vcpu": 8, "memGB": 32, "diskGB": 1000}
+  ]
+}
