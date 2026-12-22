@@ -48,13 +48,13 @@
     ]
   },
   "services": [
-    {"id": "github", "name": "GitHub", "part": "part2", "purpose": "소스 저장소"},
-    {"id": "bitbucket", "name": "Bitbucket", "part": "part2", "purpose": "소스 저장소"},
+    {"id": "github", "name": "GitHub", "part": "part2", "purpose": "소스 저장소", "links": [{"from": "github-1", "to": "github-2", "label": "복제"}]},
+    {"id": "bitbucket", "name": "Bitbucket", "part": "part2", "purpose": "소스 저장소", "links": [{"from": "bitbucket-1", "to": "bitbucket-db-1", "label": "DB 연결"}]},
     {"id": "svn", "name": "SVN", "part": "part2", "purpose": "이전 소스 저장소"},
     {"id": "ci", "name": "자체 CI", "part": "part2", "purpose": "빌드와 테스트 자동화", "cluster": "k8s"},
-    {"id": "analytics", "name": "데이터 분석", "part": "part3", "purpose": "배치 수집과 분석 DB"},
+    {"id": "analytics", "name": "데이터 분석", "part": "part3", "purpose": "배치 수집과 분석 DB", "links": [{"from": "data-etl-1", "to": "data-db-1", "label": "적재"}]},
     {"id": "serving", "name": "모델 서빙", "part": "part3", "purpose": "사내 모델 API"},
-    {"id": "app", "name": "업무 서비스", "part": "part3", "purpose": "API와 DB"}
+    {"id": "app", "name": "업무 서비스", "part": "part3", "purpose": "API와 DB", "links": [{"from": "app-api-1", "to": "app-db-1", "label": "DB 연결"}]}
   ],
   "vms": [
     {"id": "github-1", "service": "github", "role": "주 서버", "vcpu": 16, "memGB": 128, "diskGB": 2000},

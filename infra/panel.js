@@ -88,6 +88,7 @@ const bucketRow = b => `<div class="row"><span class="hd"><span>${sw(b.part)}${e
 const DETAIL = {
   service: s => `<h2>${esc(s.name)}</h2><p>${esc(s.purpose)}</p>
     ${dl([['담당', `${sw(s.part)}${esc(s.part.name)}`], ['구성', s.cluster ? `VM ${s.vms.length}대를 ${esc(s.cluster)}로 묶음` : `VM ${s.vms.length}대`], ['vCPU', num(s.vcpu)], ['메모리', mem(s.memGB)], ['주소', esc(s.url)]])}
+    ${s.links.length ? `<h3>연결</h3>${s.links.map(l => `<div class="row"><span class="hd"><span>${esc(l.from.id)} → ${esc(l.to.id)}</span><span class="r">${l.up ? esc(l.label) : '<span class="st failed">끊김</span>'}</span></span></div>`).join('')}` : ''}
     <h3>VM</h3>${s.vms.map(vmRow).join('')}
     <button class="row" ${go('part', s.part.id)}><span class="hd">${esc(s.part.name)} 전체 보기</span></button>`,
   part: (p, m) => {

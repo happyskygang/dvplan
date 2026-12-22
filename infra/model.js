@@ -96,6 +96,16 @@ export function buildModel(inv, st) {
     o.idle = o.state === 'ok' && o.cpuPct != null && o.memPct != null && o.cpuPct < 5 && o.memPct < 15;
     service.vms.push(o); part.vms.push(o); vms.push(o);
   }
+  // 서비스 안의 VM 연결 (복제, DB 연결 등). 한쪽이 꺼지거나 고장이면 끊긴 것으로 본다
+  const down = v => v.state === 'off' || v.state === 'failed';
+  for (const s of services) {
+    s.links = (s.links || []).flatMap(l => {
+      const a = s.vms.find(v => v.id === l.from), b = s.vms.find(v => v.id === l.to);
+      if (!a || !b) { errors.push(`서비스 ${s.name}: 연결 ${l.from} → ${l.to}의 VM이 없습니다`); return []; }
+      return [{ from: a, to: b, label: l.label || '', up: !down(a) && !down(b) }];
+    });
+    for (const v of s.vms) { v.down = down(v); v.control = v.control ?? /제어|control|master/i.test(v.role || ''); }
+  }
   const sum = (a, k) => a.reduce((t, x) => t + (x[k] || 0), 0);
   for (const p of [...parts, ...services]) { p.vcpu = sum(p.vms, 'vcpu'); p.memGB = sum(p.vms, 'memGB'); }
   for (const p of parts) p.usedTB = sum(p.buckets, 'usedTB');

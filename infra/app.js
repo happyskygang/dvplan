@@ -25,6 +25,7 @@ const renderer = new THREE.WebGLRenderer({ antialias: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false;   // 그림자는 물체가 바뀔 때만 다시 만든다
 stage.prepend(renderer.domElement);
 const canvas = renderer.domElement;
 const scene = new THREE.Scene();
@@ -107,8 +108,8 @@ function vmModel(v, w, h, x, y, z) {
   const on = v.state !== 'off', gh = h - P - 0.02;
   box(g, w, P, D, 0, P / 2, 0, mat(0x2a3134, { metalness: 0.3, roughness: 0.5 }), { obj: v });
   const pl = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.76, w * 0.76 * 96 / 256), nameplate(v.role || v.id, '', null));
-  pl.position.set(w * 0.06, P / 2, D / 2 + 0.002); g.add(pl);
-  box(g, 0.022, 0.022, 0.008, -w / 2 + 0.035, P / 2, D / 2 + 0.003, new THREE.MeshBasicMaterial({ color: v.state === 'ok' ? 0x59e08a : on ? COLOR[v.state] : 0x5d676b }), { cast: false, receive: false });
+  pl.position.set(w * 0.06, P * 0.64, D / 2 + 0.002); g.add(pl);
+  box(g, 0.022, 0.022, 0.008, -w / 2 + 0.035, P * 0.64, D / 2 + 0.003, new THREE.MeshBasicMaterial({ color: v.state === 'ok' ? 0x59e08a : on ? COLOR[v.state] : 0x5d676b }), { cast: false, receive: false });
   v.mesh = box(g, w * 0.96, gh, D * 0.94, 0, P + gh / 2, 0, mat(0xffffff, { transparent: true, opacity: 0.2, roughness: 0.15, depthWrite: false }), { obj: v, cast: false, receive: false });
   v.edge = new THREE.LineSegments(EDGE, null); v.edge.scale.copy(v.mesh.scale); v.edge.position.copy(v.mesh.position); g.add(v.edge);
   v.cap = box(g, w, 0.02, D, 0, h - 0.01, 0, mat(COLOR.dim), { obj: v });
@@ -128,23 +129,92 @@ function paintVm(v, color) {
   v.bars.forEach(([b, t]) => { b.material = mat(tint(color, t)); });
 }
 
+// ---------------- 연결선 ----------------
+let flows = [];   // 선을 따라 움직이는 점
+const BALL = new THREE.SphereGeometry(1, 12, 8);
+const curve = pts => new THREE.CatmullRomCurve3(pts.map(p => new THREE.Vector3(...p)), false, 'catmullrom', 0.2);
+const poly = pts => { const c = new THREE.CurvePath(); pts.slice(1).forEach((p, i) => c.add(new THREE.LineCurve3(new THREE.Vector3(...pts[i]), new THREE.Vector3(...p)))); return c; };
+function tube(parent, c, r, m, seg = 24) {
+  const t = new THREE.Mesh(new THREE.TubeGeometry(c, seg, r, 8), m); parent.add(t); return t;
+}
+function flow(parent, c, r, color, sec, phase, svc) {
+  const b = new THREE.Mesh(BALL, new THREE.MeshBasicMaterial({ color })); b.scale.setScalar(r); parent.add(b);
+  flows.push({ c, b, sec, phase, svc });
+}
+// k8s: 노드들이 앞쪽 공용 네트워크 선에 매달린다. 꺼진 노드는 선에서 떨어져 있다
+function clusterNet(s) {
+  const R = 0.017, live = s.vms.filter(v => !v.down), rows = new Map();
+  const seg = (a, b, on = true) => s.wires.push([tube(world, poly([a, b]), R, mat(COLOR.dim), 1), on]);
+  for (const v of s.vms) { const k = v.at.z.toFixed(3); rows.set(k, [...(rows.get(k) || []), v]); }
+  const busZ = v => v.at.z + (rows.size > 1 ? 0.18 : 0.215), busY = v => v.at.y + 0.018;
+  const ends = [...rows.values()].map(l => [l[0], l[l.length - 1]]);
+  for (const [a, b] of ends) seg([a.at.x, busY(a), busZ(a)], [b.at.x, busY(b), busZ(b)]);
+  for (let i = 1; i < ends.length; i++) { const [p, q] = [ends[i - 1][0], ends[i][0]], x = p.at.x - p.at.w / 2 - 0.03; seg([x, busY(p), busZ(p)], [x, busY(q), busZ(q)]); seg([x, busY(p), busZ(p)], [p.at.x, busY(p), busZ(p)]); seg([x, busY(q), busZ(q)], [q.at.x, busY(q), busZ(q)]); }
+  for (const v of s.vms) {
+    const joint = new THREE.Mesh(BALL, mat(COLOR.dim)); joint.scale.setScalar(R * 1.7); joint.position.set(v.at.x, busY(v), busZ(v)); world.add(joint); s.wires.push([joint, !v.down]);
+    if (!v.down) seg([v.at.x, busY(v), busZ(v)], [v.at.x, busY(v), v.at.z + 0.14]);
+  }
+  // 제어 노드에서 작업 노드로 가는 점 (제어 노드 이름을 모르면 첫 노드 기준)
+  const ctl = live.filter(v => v.control), from = ctl.length ? ctl : live.slice(0, 1), to = live.filter(v => !from.includes(v));
+  to.forEach((v, i) => {
+    const a = from[i % from.length]; if (a.at.z !== v.at.z) return;
+    flow(world, poly([[a.at.x, busY(a), a.at.z + 0.15], [a.at.x, busY(a), busZ(a)], [v.at.x, busY(v), busZ(v)], [v.at.x, busY(v), v.at.z + 0.15]]), 0.026, 0x12292e, 3.2, i / to.length, s);
+  });
+}
+// 두 VM 사이의 화살표 선 (복제, DB 연결)
+function vmLink(s, l) {
+  const A = l.from.at, B = l.to.at, dir = Math.sign(B.x - A.x) || 1, near = Math.abs(A.z - B.z) < 0.01 && Math.abs(s.vms.indexOf(l.from) - s.vms.indexOf(l.to)) === 1;
+  const y = A.y + 0.075, x0 = A.x + dir * A.w / 2, x1 = B.x - dir * B.w / 2, fz = 0.24;
+  // 옆 VM이면 받침끼리 바로 잇고, 떨어져 있으면 앞으로 돌아간다
+  const c = near ? poly([[x0, y, A.z], [x1 - dir * 0.05, y, B.z]]) : curve([[A.x, y, A.z + 0.15], [A.x + dir * 0.06, y - 0.03, A.z + fz], [B.x - dir * 0.06, y - 0.03, B.z + fz], [B.x, y, B.z + 0.2]]);
+  s.wires.push([tube(world, c, 0.026, mat(COLOR.dim)), l.up]);
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.058, 0.08, 16), mat(COLOR.dim));
+  if (near) { tip.rotation.z = -dir * Math.PI / 2; tip.position.set(x1 - dir * 0.035, y, B.z); } else { tip.rotation.x = -Math.PI / 2; tip.position.set(B.x, y, B.z + 0.185); }
+  world.add(tip); s.wires.push([tip, l.up]);
+  if (l.up) flow(world, c, 0.036, 0x12292e, 1.4, 0, s);
+  if (l.label) label('link', l.up ? esc(l.label) : '끊김', new THREE.Vector3(near ? (x0 + x1) / 2 : (A.x + B.x) / 2, y + (near ? 0.13 : 0), A.z + (near ? 0.1 : fz)), 6);
+}
+// 서버마다 같은 랙의 스위치까지, 랙끼리는 스위치끼리 잇는다
+function rackCables(racks, x0) {
+  const col = [0x3f8fc4, 0xd9b53a], first = [];
+  racks.forEach((r, ri) => {
+    const sws = r.nodes.filter(n => n.role === 'switch').sort((a, b) => b.u - a.u), hosts = r.nodes.filter(n => n.role !== 'switch').sort((a, b) => b.u - a.u);
+    r.nodes.forEach(n => { n.cables = []; });
+    first.push(sws[0]);
+    const z = FZ + 0.03;
+    sws.slice(0, 2).forEach((sw, si) => hosts.forEach((n, i) => {
+      const side = si ? 1 : -1, px = side * NW * (0.12 + i * 0.045), ex = side * (RW / 2 - 0.075 - (i % 4) * 0.014), y0 = sw.mesh.position.y, y1 = n.mesh.position.y;
+      const c = curve([[px, y0, z], [px + side * 0.03, y0 - 0.035, z + 0.05], [ex, y0 - 0.1, z + 0.045], [ex, (y0 + y1) / 2, z + 0.03], [ex, y1 + 0.07, z + 0.035], [side * (NW / 2 - 0.02), y1, z]]);
+      const live = !['off', 'failed'].includes(n.state) && !['off', 'failed'].includes(sw.state);
+      n.cables.push(tube(r.mesh, c, 0.0075, mat(live ? col[si] : COLOR.off), 48));
+      if (live && !si) { flow(r.mesh, c, 0.017, 0xffffff, 3.6, i / hosts.length); n.cables.push(flows[flows.length - 1].b); }
+    }));
+    const p = ri && first[ri - 1];
+    if (p && sws[0]) {
+      const y0 = p.mesh.position.y, y1 = sws[0].mesh.position.y, a = x0(ri - 1) + NW * 0.38, b = x0(ri) - NW * 0.3, zz = RD / 2 + 0.03;
+      const c = curve([[a, y0, z], [a + 0.05, y0 - 0.02, zz], [(a + b) / 2, (y0 + y1) / 2 - 0.05, zz + 0.03], [b - 0.05, y1 - 0.02, zz], [b, y1, z]]);
+      tube(world, c, 0.012, mat(0x37b3ac), 32); flow(world, c, 0.022, 0xffffff, 2.4, ri / 3);
+    }
+  });
+}
+
 function build() {
   if (world) {
     scene.remove(world);
-    world.traverse(o => { if (o.geometry && o.geometry !== BOX && o.geometry !== EDGE) o.geometry.dispose();
+    world.traverse(o => { if (o.geometry && o.geometry !== BOX && o.geometry !== EDGE && o.geometry !== BALL) o.geometry.dispose();
       if ([...driveMat.values()].includes(o.material)) return;   // 디스크 재질은 계속 쓴다
       for (const mt of [o.material].flat()) if (mt?.map) { mt.map.dispose(); mt.dispose(); }
     });
   }
   world = new THREE.Group(); scene.add(world);
-  pickables = []; labels = []; doors = []; labelBox.textContent = '';
+  pickables = []; labels = []; doors = []; flows = []; labelBox.textContent = '';
   const m = model;
 
   // 1) 베어메탈 랙
   const rackW = Math.max(1, m.racks.length) * (RW + RGAP) - RGAP;
   let rackTop = 0;
   m.racks.forEach((r, i) => {
-    const g = new THREE.Group(); g.position.x = i * (RW + RGAP) + RW / 2; world.add(g);
+    const g = new THREE.Group(); g.position.x = i * (RW + RGAP) + RW / 2; world.add(g); r.mesh = g;
     const H = BASE + r.units * UH + 0.1, black = mat(0x1d2123, { metalness: 0.5, roughness: 0.5 }), steel = mat(0x8d9699, { metalness: 0.7, roughness: 0.4 });
     rackTop = Math.max(rackTop, H);
     for (const x of [-1, 1]) {
@@ -194,17 +264,14 @@ function build() {
         d.mesh.userData.obj = d; pickables.push(d.mesh); ng.add(d.mesh);
         if (bad) label(`pin ${d.state}`, `${esc(n.id)} 슬롯 ${d.slot} ${STATE[d.state]}`, new THREE.Vector3(g.position.x + x, ng.position.y + h / 2, fz + 0.05), d.state === 'failed' ? 0 : 1, { obj: d, shift: [0, -16] });
       }
-      if (sw) for (let k = 0; k < 7; k++) {   // 스위치에서 옆 케이블 통로로 가는 선
-        const x = -NW * 0.3 + k * 0.1, side = k < 4 ? -1 : 1, y = ng.position.y, ex = side * (RW / 2 - 0.1), low = y - 0.45 - k * 0.12;
-        const c = new THREE.CatmullRomCurve3([[x, y, fz], [x, y - 0.03, fz + 0.07], [ex * 0.93, y - 0.09, fz + 0.06], [ex, y - 0.25, fz + 0.02], [ex, low, fz]].map(v => new THREE.Vector3(...v)));
-        const t = new THREE.Mesh(new THREE.TubeGeometry(c, 28, 0.0075, 6), mat([0x3f8fc4, 0x37b3ac, 0xd9b53a][k % 3])); g.add(t);
-      }
       if (n.state !== 'ok') label(`pin ${n.state}`, `${esc(n.id)} ${STATE[n.state]}`, new THREE.Vector3(g.position.x, ng.position.y + h / 2, FZ), 0, { obj: n, shift: [0, -16] });
     }
   });
   const pad = 0.3, plateZ = RD / 2 + 0.55;
   box(world, rackW + pad * 2, 0.04, RD + 1.1, rackW / 2, -0.02, 0, mat(COLOR.plate), { cast: false });
   label('zone', m.minioNodes.length ? `베어메탈 서버 (k8s), MinIO ${m.minioNodes.length}대` : '베어메탈 서버 (k8s)', new THREE.Vector3(rackW / 2, 0, plateZ), 3, { shift: [0, 14] });
+
+  rackCables(m.racks, i => i * (RW + RGAP) + RW / 2);
 
   // 2) VM 플랫폼: 선반 한 칸 = 서비스 하나, 기둥 높이 = vCPU
   const vx = rackW + 0.9, SH = 1.12, VZ = RD / 2 - VD / 2, TRAY = 0.2, GAP = 0.08;
@@ -229,19 +296,21 @@ function build() {
       box(world, iw, TRAY, VD - 0.06, cx, y + TRAY / 2, VZ, mat(COLOR.plate), { obj: s });
       s.base = box(world, iw, TRAY, 0.03, cx, y + TRAY / 2, RD / 2 - 0.015, mat(s.part.color), { obj: s, cast: false });
       label('on', `<b>${esc(s.name)}</b> ${s.cluster ? `${esc(s.cluster)}, ` : ''}VM ${s.vms.length}대`, new THREE.Vector3(cx, y + TRAY / 2, RD / 2), -1, { half: iw / 2 });
-      s.cage = [];
+      s.cage = []; s.wires = [];
       if (s.cluster) {   // VM을 묶은 클러스터는 테두리로 감싼다
         const ch = SH - TRAY - 0.1, zf = RD / 2 - 0.05, cm = mat(s.part.color);
         for (const sx of [-1, 1]) s.cage.push(box(world, 0.025, ch, 0.025, cx + sx * (iw / 2 - 0.02), top + ch / 2, zf, cm, { cast: false }));
         s.cage.push(box(world, iw - 0.015, 0.025, 0.025, cx, top + ch, zf, cm, { cast: false }));
       }
-      const cols = Math.min(s.vms.length, maxCols), rows = Math.ceil(s.vms.length / maxCols), step = Math.min(0.55, (iw - 0.1) / Math.max(1, cols));
+      const cols = Math.min(s.vms.length, maxCols), rows = Math.ceil(s.vms.length / maxCols), step = Math.min(0.68, (iw - 0.1) / Math.max(1, cols));
       s.vms.forEach((v, k) => {
         const h = 0.38 + (v.vcpu || 0) / maxCpu * 0.38, bw = Math.min(0.36, step * 0.86), deep = rows - 1 - Math.floor(k / maxCols);
         const px = cx + (k % maxCols - (cols - 1) / 2) * step, pz = RD / 2 - 0.3 - (rows - 1 - deep) * 0.36;
-        vmModel(v, bw, h, px, top, pz);
+        vmModel(v, bw, h, px, top, pz); v.at = { x: px, y: top, z: pz, w: bw };
         if (v.state !== 'ok') label(`pin ${v.state}`, `${esc(v.id)} ${STATE[v.state]}`, new THREE.Vector3(px, top + 0.15 + (h - 0.15) / 2, pz + 0.15), 1, { obj: v });
       });
+      if (s.cluster) clusterNet(s);
+      s.links.forEach(l => vmLink(s, l));
     }
   });
   box(world, vw + pad * 2, 0.04, RD + 1.1, vx + vw / 2, -0.02, 0, mat(COLOR.plate), { cast: false });
@@ -267,12 +336,15 @@ function paint() {
   const svcOn = s => !o || (k === 'part' ? o === s.part : k === 'service' ? o === s : k === 'vm' ? o.service === s : k !== 'minio');
   for (const s of model.services) {
     const c = svcOn(s) ? s.part.color : COLOR.dim;
+    s.wires.forEach(([w, up]) => { w.material = mat(up ? c : COLOR.off); });
     s.base.material = mat(svcOn(s) ? c : 0x6f7b7e); s.cage.forEach(b => { b.material = mat(c); });
     for (const v of s.vms) paintVm(v, k === 'vm' && o !== v ? COLOR.dim : c);
   }
   const open = o?.kind === 'node' ? o : o?.kind === 'drive' ? o.node : null;
   for (const n of model.nodes) n.mesh.position.z = n === open ? 0.75 : 0;   // 고른 서버는 앞으로 뺀다
+  for (const n of model.nodes) n.cables.forEach(c => { c.visible = n !== open; });
   world.updateMatrixWorld(true);
+  renderer.shadowMap.needsUpdate = true;
   draw();
 }
 
@@ -321,9 +393,22 @@ function tick(now) {
     if (a >= 1) fly = null;
     controls.update(); draw();
   }
+  moveFlows(now);
   renderer.render(scene, camera);
   placeLabels();
 }
+function moveFlows(now) {
+  const o = sel?.obj, svc = o?.kind === 'service' ? o : o?.kind === 'vm' ? o.service : null, part = o?.kind === 'part' ? o : null;
+  for (const f of flows) {
+    if (f.svc) f.b.visible = !reduce.matches && (!svc || svc === f.svc) && (!part || part === f.svc.part);
+    f.c.getPointAt((now / 1000 / f.sec + f.phase) % 1, f.b.position);
+  }
+}
+// 점이 흐르는 동안에는 초당 30번만 그린다. 탭이 가려지면 쉰다
+setInterval(() => {
+  if (!model || !flows.length || reduce.matches || document.hidden || queued) return;
+  moveFlows(performance.now()); renderer.render(scene, camera);
+}, 33);
 const tmp = new THREE.Vector3();
 function placeLabels() {
   const W = stage.clientWidth, H = stage.clientHeight, used = [];
