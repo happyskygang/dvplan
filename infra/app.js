@@ -98,10 +98,40 @@ $('door').onclick = e => {
 };
 const nodeColor = n => n.state !== 'ok' ? COLOR[n.state] : n.minio ? COLOR.minio : COLOR.node;
 
+// VM 하나: 아래는 이름과 상태등이 있는 받침, 위는 받은 크기만큼의 유리 케이스, 안의 두 막대는 CPU와 메모리 사용률
+const EDGE = new THREE.EdgesGeometry(BOX);
+const lineMat = c => { const k = 'line' + c; if (!mats.has(k)) mats.set(k, new THREE.LineBasicMaterial({ color: c })); return mats.get(k); };
+const tint = (c, t) => new THREE.Color(c).lerp(new THREE.Color(0xffffff), t).getHex();
+function vmModel(v, w, h, x, y, z) {
+  const D = 0.3, P = 0.15, g = new THREE.Group(); g.position.set(x, y, z); world.add(g);
+  const on = v.state !== 'off', gh = h - P - 0.02;
+  box(g, w, P, D, 0, P / 2, 0, mat(0x2a3134, { metalness: 0.3, roughness: 0.5 }), { obj: v });
+  const pl = new THREE.Mesh(new THREE.PlaneGeometry(w * 0.76, w * 0.76 * 96 / 256), nameplate(v.role || v.id, '', null));
+  pl.position.set(w * 0.06, P / 2, D / 2 + 0.002); g.add(pl);
+  box(g, 0.022, 0.022, 0.008, -w / 2 + 0.035, P / 2, D / 2 + 0.003, new THREE.MeshBasicMaterial({ color: v.state === 'ok' ? 0x59e08a : on ? COLOR[v.state] : 0x5d676b }), { cast: false, receive: false });
+  v.mesh = box(g, w * 0.96, gh, D * 0.94, 0, P + gh / 2, 0, mat(0xffffff, { transparent: true, opacity: 0.2, roughness: 0.15, depthWrite: false }), { obj: v, cast: false, receive: false });
+  v.edge = new THREE.LineSegments(EDGE, null); v.edge.scale.copy(v.mesh.scale); v.edge.position.copy(v.mesh.position); g.add(v.edge);
+  v.cap = box(g, w, 0.02, D, 0, h - 0.01, 0, mat(COLOR.dim), { obj: v });
+  // 막대: 왼쪽 CPU, 오른쪽 메모리. 흐린 부분은 받아 두고 쓰지 않는 몫
+  v.bars = [];
+  [v.cpuPct, v.memPct].forEach((pct, i) => {
+    const bx = (i ? 1 : -1) * w * 0.21, full = gh - 0.05, bw = w * 0.3;
+    box(g, bw, 0.012, D * 0.5, bx, P + 0.006, 0, mat(0xb9c4c1), { cast: false });
+    if (!on || pct == null) return;
+    const bh = Math.max(0.015, full * Math.min(100, pct) / 100);
+    v.bars.push([box(g, bw, bh, D * 0.5, bx, P + 0.012 + bh / 2, 0, mat(COLOR.dim)), i ? 0.45 : 0]);
+  });
+}
+function paintVm(v, color) {
+  const c = v.state === 'ok' ? color : COLOR[v.state];
+  v.cap.material = mat(c); v.edge.material = lineMat(c);
+  v.bars.forEach(([b, t]) => { b.material = mat(tint(color, t)); });
+}
+
 function build() {
   if (world) {
     scene.remove(world);
-    world.traverse(o => { if (o.geometry && o.geometry !== BOX) o.geometry.dispose();
+    world.traverse(o => { if (o.geometry && o.geometry !== BOX && o.geometry !== EDGE) o.geometry.dispose();
       if ([...driveMat.values()].includes(o.material)) return;   // 디스크 재질은 계속 쓴다
       for (const mt of [o.material].flat()) if (mt?.map) { mt.map.dispose(); mt.dispose(); }
     });
@@ -207,12 +237,10 @@ function build() {
       }
       const cols = Math.min(s.vms.length, maxCols), rows = Math.ceil(s.vms.length / maxCols), step = Math.min(0.55, (iw - 0.1) / Math.max(1, cols));
       s.vms.forEach((v, k) => {
-        const h = 0.16 + (v.vcpu || 0) / maxCpu * 0.55, bw = Math.min(0.34, step * 0.84), deep = rows - 1 - Math.floor(k / maxCols);
+        const h = 0.38 + (v.vcpu || 0) / maxCpu * 0.38, bw = Math.min(0.36, step * 0.86), deep = rows - 1 - Math.floor(k / maxCols);
         const px = cx + (k % maxCols - (cols - 1) / 2) * step, pz = RD / 2 - 0.3 - (rows - 1 - deep) * 0.36;
-        v.mesh = box(world, bw, h, 0.3, px, top + h / 2, pz, mat(s.part.color), { obj: v });
-        const pl = new THREE.Mesh(new THREE.PlaneGeometry(bw * 0.94, bw * 0.94 * 96 / 256), nameplate(v.role || v.id, '', null));
-        pl.position.set(px, top + h - 0.08, pz + 0.153); world.add(pl);
-        if (v.state !== 'ok') label(`pin ${v.state}`, `${esc(v.id)} ${STATE[v.state]}`, new THREE.Vector3(px, top + h, pz + 0.15), 1, { obj: v, shift: [0, -16] });
+        vmModel(v, bw, h, px, top, pz);
+        if (v.state !== 'ok') label(`pin ${v.state}`, `${esc(v.id)} ${STATE[v.state]}`, new THREE.Vector3(px, top + 0.15 + (h - 0.15) / 2, pz + 0.15), 1, { obj: v });
       });
     }
   });
@@ -238,10 +266,9 @@ function paint() {
   const o = sel?.obj, k = o?.kind;
   const svcOn = s => !o || (k === 'part' ? o === s.part : k === 'service' ? o === s : k === 'vm' ? o.service === s : k !== 'minio');
   for (const s of model.services) {
-    const c = mat(svcOn(s) ? s.part.color : COLOR.dim);
-    s.base.material = c; s.cage.forEach(b => { b.material = c; });
-    for (const v of s.vms) v.mesh.material = v.state === 'off' ? mat(COLOR.off, { transparent: true, opacity: 0.5 })
-      : v.state !== 'ok' ? mat(COLOR[v.state]) : k === 'vm' && o !== v ? mat(COLOR.dim) : c;
+    const c = svcOn(s) ? s.part.color : COLOR.dim;
+    s.base.material = mat(svcOn(s) ? c : 0x6f7b7e); s.cage.forEach(b => { b.material = mat(c); });
+    for (const v of s.vms) paintVm(v, k === 'vm' && o !== v ? COLOR.dim : c);
   }
   const open = o?.kind === 'node' ? o : o?.kind === 'drive' ? o.node : null;
   for (const n of model.nodes) n.mesh.position.z = n === open ? 0.75 : 0;   // 고른 서버는 앞으로 뺀다
@@ -328,7 +355,7 @@ const find = (kind, id) => ({ node: model.nodeOf, drive: model.driveOf, vm: mode
 function show(instant) {
   panel.innerHTML = renderPanel(model, view, sel);
   document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === view));
-  $('door').hidden = view === 'parts' && !sel;
+  $('door').hidden = sel ? ['service', 'vm'].includes(sel.kind) : view === 'parts';
   paint(); aim(instant);
 }
 function saveHash() {

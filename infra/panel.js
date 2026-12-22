@@ -72,7 +72,7 @@ const VIEWS = {
   },
   parts: m => {
     const idle = m.vms.filter(v => v.idle);
-    return `<h2>서비스 ${m.services.length}개가 VM ${m.vms.length}대에서 동작</h2><p>기둥이 높을수록 vCPU가 많습니다.</p>
+    return `<h2>서비스 ${m.services.length}개가 VM ${m.vms.length}대에서 동작</h2><p>유리 케이스가 클수록 vCPU를 많이 받은 VM입니다. 안의 진한 막대는 CPU, 연한 막대는 메모리 사용률입니다.</p>
     ${m.services.map(serviceRow).join('')}
     <h3>파트별 사용</h3>${m.parts.map(p => partRow(p, m)).join('')}
     ${idle.length ? `<h3>거의 쓰지 않는 VM</h3><p>CPU 5%, 메모리 15% 미만입니다.</p>${idle.map(vmRow).join('')}` : ''}`;

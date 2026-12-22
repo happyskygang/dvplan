@@ -31,7 +31,7 @@
 - `nodes[].drives`: NVMe 개수, 모델, 용량. 슬롯은 1번부터 왼쪽에서 오른쪽입니다.
 - `minio.pools[]`: `setSize`는 이레이저 세트 크기, `parity`는 패리티 수(EC:4면 4)입니다.
 - `services[]`: VM 위에서 도는 서비스. 선반 한 칸이 됩니다. VM을 k8s로 묶었으면 `"cluster": "k8s"`를 적습니다(예: 자체 CI). 테두리로 묶어 표시합니다.
-- `vms[].service`: VM이 속한 서비스의 `id`. 담당 파트는 서비스의 `part`를 따릅니다. `role`은 기둥에 적히는 짧은 이름입니다.
+- `vms[].service`: VM이 속한 서비스의 `id`. 담당 파트는 서비스의 `part`를 따릅니다. `role`은 VM 받침에 적히는 짧은 이름입니다. 케이스 높이는 `vcpu`, 안의 막대는 `status.json`의 `cpuPct`와 `memPct`입니다.
 
 랙, 서버, 파트, 서비스가 서로 맞지 않으면 화면 오른쪽 위에 무엇이 틀렸는지 나옵니다.
 
