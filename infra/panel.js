@@ -12,6 +12,9 @@ const bar = (pct, color = 'var(--ink)') => `<div class="bar"><i style="width:${M
 let target = 50;
 const gauge = (name, pct) => pct == null ? '' : `<span class="g${pct < target ? ' low' : ''}"><span>${name}</span><span class="gb" style="--t:${target}%"><i style="width:${Math.min(100, Math.max(0, pct))}%"></i></span><span>${num(pct)}%</span></span>`;
 const gauges = o => gauge('CPU', o.cpuPct) + gauge('메모리', o.memPct);
+// 서비스 로고: infra/icons/<이름>.svg
+export const iconUrl = n => /^[a-z0-9-]+$/i.test(n || '') ? `./infra/icons/${n}.svg` : null;
+export const logo = n => iconUrl(n) ? `<img class="logo" src="${iconUrl(n)}" alt="">` : '';
 const dl = rows => `<dl>${rows.filter(r => r[1] != null && r[1] !== '').map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
 const back = '<button class="back" data-back>← 돌아가기</button>';
 
@@ -44,13 +47,13 @@ function partRow(p, m) {
 // 서비스마다 어디에서 돌아가는지 한 줄로
 function serviceRow(s, use) {
   const bad = s.vms.filter(v => v.state !== 'ok').length;
-  return `<button class="row" ${go('service', s.id)}><span class="hd"><span>${sw(s.part)}${esc(s.name)}</span><span class="r">VM ${s.vms.length}대${s.cluster ? `, ${esc(s.cluster)}` : ''}</span></span>
+  return `<button class="row" ${go('service', s.id)}><span class="hd"><span>${s.icon ? logo(s.icon) : sw(s.part)}${esc(s.name)}</span><span class="r">VM ${s.vms.length}대${s.cluster ? `, ${esc(s.cluster)}` : ''}</span></span>
     <span class="s">${esc(s.purpose)}, ${esc(s.part.name)}</span>${bad ? ` <span class="s st warn">${bad}대 확인 필요</span>` : ''}${use === true ? gauges(s) : ''}</button>`;
 }
 function minioRow(m) {
   if (!m.minioNodes.length) return '';
   const p = m.minioPart;
-  return `<button class="row" ${go('minio', 'all')}><span class="hd"><span>${p ? sw(p) : ''}MinIO</span><span class="r">베어메탈 ${m.minioNodes.length}대, k8s</span></span>
+  return `<button class="row" ${go('minio', 'all')}><span class="hd"><span>${logo('minio')}MinIO</span><span class="r">베어메탈 ${m.minioNodes.length}대, k8s</span></span>
     <span class="s">오브젝트 저장소${p ? `, ${esc(p.name)}` : ''}</span></button>`;
 }
 function capacity(m) {
@@ -91,7 +94,7 @@ const bucketRow = b => `<div class="row"><span class="hd"><span>${sw(b.part)}${e
   ${b.quotaTB ? bar(b.usedTB / b.quotaTB * 100, b.part.color) : ''}<span class="s">${esc(b.purpose)}</span></div>`;
 
 const DETAIL = {
-  service: s => `<h2>${esc(s.name)}</h2><p>${esc(s.purpose)}</p>
+  service: s => `<h2>${logo(s.icon)}${esc(s.name)}</h2><p>${esc(s.purpose)}</p>
     ${dl([['담당', `${sw(s.part)}${esc(s.part.name)}`], ['구성', s.cluster ? `VM ${s.vms.length}대를 ${esc(s.cluster)}로 묶음` : `VM ${s.vms.length}대`], ['vCPU', num(s.vcpu)], ['메모리', mem(s.memGB)], ['평균 사용률', s.cpuPct == null ? null : `CPU ${num(s.cpuPct)}%, 메모리 ${num(s.memPct)}%`], ['주소', esc(s.url)]])}
     ${s.links.length ? `<h3>연결</h3>${s.links.map(l => `<div class="row"><span class="hd"><span>${esc(l.from.id)} → ${esc(l.to.id)}</span><span class="r">${l.up ? esc(l.label) : '<span class="st failed">끊김</span>'}</span></span></div>`).join('')}` : ''}
     <h3>VM</h3>${s.vms.map(vmRow).join('')}
@@ -115,7 +118,7 @@ const DETAIL = {
     ${v.measured ? gauges(v) : ''}
     ${v.low ? `<p>CPU와 메모리 모두 권장 기준 ${num(target)}%보다 낮습니다.</p>` : ''}
     <button class="row" ${go('service', v.service.id)}><span class="hd"><span>${sw(v.part)}${esc(v.service.name)} 전체 보기</span></span></button>`,
-  minio: (_, m) => `<h2>MinIO</h2><p>베어메탈 서버 ${m.minioNodes.length}대의 NVMe ${num(m.sets.reduce((a, s) => a + s.drives.length, 0))}개를 묶은 저장소입니다. ${safety(m)}</p>${capacity(m)}
+  minio: (_, m) => `<h2>${logo('minio')}MinIO</h2><p>베어메탈 서버 ${m.minioNodes.length}대의 NVMe ${num(m.sets.reduce((a, s) => a + s.drives.length, 0))}개를 묶은 저장소입니다. ${safety(m)}</p>${capacity(m)}
     <h3>버킷</h3>${m.buckets.slice().sort((a, b) => b.usedTB - a.usedTB).map(bucketRow).join('')}
     <h3>MinIO가 돌아가는 서버</h3>${m.minioNodes.map(n => `<button class="row" ${go('node', n.id)}><span class="hd"><span>${esc(n.id)}</span><span class="r">${esc(n.rack.name || n.rack.id)}, NVMe ${n.drives.length}개</span></span></button>`).join('')}`,
 };

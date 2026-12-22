@@ -3,7 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { serverFront, driveFront, switchFront, railTexture, doorTexture, vmFront, botFace } from './hardware.js';
 import { buildModel, STATE } from './model.js';
-import { renderPanel, tipText, esc, num } from './panel.js';
+import { renderPanel, tipText, esc, num, logo, iconUrl } from './panel.js';
 
 // ---------------- 사내에서 바꿀 만한 값 ----------------
 const q = new URLSearchParams(location.search);
@@ -105,6 +105,18 @@ const EDGE = new THREE.EdgesGeometry(BOX);
 const lineMat = c => { const k = 'line' + c; if (!mats.has(k)) mats.set(k, new THREE.LineBasicMaterial({ color: c })); return mats.get(k); };
 const tint = (c, t) => new THREE.Color(c).lerp(new THREE.Color(0xffffff), t).getHex();
 const VP = 0.36;   // 받침 높이 (게이지가 들어간다)
+// 로고 그림을 미리 읽어 둔다. 없거나 못 읽으면 기본 막대로 나온다
+const icons = new Map();
+async function loadIcons(names) {
+  await Promise.all([...new Set(names)].filter(n => iconUrl(n) && !icons.has(n)).map(async n => {
+    try {
+      const img = new Image(); img.src = iconUrl(n); await img.decode();
+      const c = document.createElement('canvas'); c.width = c.height = 256; c.getContext('2d').drawImage(img, 8, 8, 240, 240);
+      const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
+      icons.set(n, new THREE.MeshBasicMaterial({ map: t, transparent: true }));
+    } catch { console.warn(`로고를 읽지 못했습니다: ${n}`); icons.set(n, null); }
+  }));
+}
 function vmModel(v, w, h, x, y, z) {
   const D = 0.3, P = VP, g = new THREE.Group(); g.position.set(x, y, z); world.add(g);
   const on = v.state !== 'off', gh = h - P - 0.02;
@@ -117,6 +129,14 @@ function vmModel(v, w, h, x, y, z) {
   v.cap = box(g, w, 0.02, D, 0, h - 0.01, 0, mat(COLOR.dim), { obj: v });
   // 막대: 왼쪽 CPU, 오른쪽 메모리. 흐린 부분은 받아 두고 쓰지 않는 몫
   v.bars = []; v.bot = [];
+  const mark = !v.avatar && icons.get(v.service.icon);
+  if (mark) {   // 로고 판: 어느 서비스의 VM인지 멀리서도 알 수 있게
+    const sz = Math.min(w * 0.72, gh * 0.8), cy = P + 0.02 + sz / 2;
+    const tile = new THREE.Mesh(BALL, mat(0xffffff)); tile.scale.set(sz * 0.62, sz * 0.62, 0.02); tile.position.set(0, cy + sz * 0.06, 0); tile.castShadow = true; g.add(tile);
+    const pl = new THREE.Mesh(new THREE.PlaneGeometry(sz * 0.78, sz * 0.78), mark); pl.position.set(0, cy + sz * 0.06, 0.024); g.add(pl);
+    v.mark = pl;
+    return;
+  }
   if (v.avatar) { helper(g, v, Math.min(w * 1.3, gh * 0.92), P + 0.004); return; }
   [v.cpuPct, v.memPct].forEach((pct, i) => {
     const bx = (i ? 1 : -1) * w * 0.21, full = gh - 0.05, bw = w * 0.3;
@@ -235,7 +255,7 @@ function build() {
   if (world) {
     scene.remove(world);
     world.traverse(o => { if (o.geometry && o.geometry !== BOX && o.geometry !== EDGE && o.geometry !== BALL) o.geometry.dispose();
-      if ([...driveMat.values(), ...flowMats.values(), ...faceMats.values()].includes(o.material)) return;   // 디스크와 연결선 재질은 계속 쓴다
+      if ([...driveMat.values(), ...flowMats.values(), ...faceMats.values(), ...icons.values()].includes(o.material)) return;   // 디스크와 연결선 재질은 계속 쓴다
       for (const mt of [o.material].flat()) if (mt?.map) { mt.map.dispose(); mt.dispose(); }
     });
   }
@@ -302,7 +322,7 @@ function build() {
   });
   const pad = 0.3, plateZ = RD / 2 + 0.55;
   box(world, rackW + pad * 2, 0.04, RD + 1.1, rackW / 2, -0.02, 0, mat(COLOR.plate), { cast: false });
-  label('zone', m.minioNodes.length ? `베어메탈 서버 (k8s), MinIO ${m.minioNodes.length}대` : '베어메탈 서버 (k8s)', new THREE.Vector3(rackW / 2, 0, plateZ), 3, { shift: [0, 14] });
+  label('zone', m.minioNodes.length ? `베어메탈 서버 (k8s), ${logo('minio')}MinIO ${m.minioNodes.length}대` : '베어메탈 서버 (k8s)', new THREE.Vector3(rackW / 2, 0, plateZ), 3, { shift: [0, 14] });
 
   rackCables(m.racks, i => i * (RW + RGAP) + RW / 2);
 
@@ -328,7 +348,7 @@ function build() {
       const w = vw * n / r.n, iw = w - GAP, cx = x + w / 2, top = y + TRAY; x += w;
       box(world, iw, TRAY, VD - 0.06, cx, y + TRAY / 2, VZ, mat(COLOR.plate), { obj: s });
       s.base = box(world, iw, TRAY, 0.03, cx, y + TRAY / 2, RD / 2 - 0.015, mat(s.part.color), { obj: s, cast: false });
-      s.lab = label('on', `<b>${esc(s.name)}</b> ${s.cluster ? `${esc(s.cluster)}, ` : ''}VM ${s.vms.length}대`, new THREE.Vector3(cx, y + TRAY / 2, RD / 2), -1, { half: iw / 2 });
+      s.lab = label('on', `${logo(s.icon)}<b>${esc(s.name)}</b> ${s.cluster ? `${esc(s.cluster)}, ` : ''}VM ${s.vms.length}대`, new THREE.Vector3(cx, y + TRAY / 2, RD / 2), -1, { half: iw / 2 });
       s.cage = []; s.wires = [];
       if (s.cluster) {   // VM을 묶은 클러스터는 테두리로 감싼다
         const ch = SH - TRAY - 0.1, zf = RD / 2 - 0.05, cm = mat(s.part.color);
@@ -537,7 +557,8 @@ async function load() {
     const [[a, inv], [b, st]] = await Promise.all([get(INVENTORY_URL), get(STATUS_URL)]);
     if (a + b !== lastRaw) {
       const first = !model;
-      model = buildModel(inv, st); lastRaw = a + b;
+      const next = buildModel(inv, st); await loadIcons(next.services.map(x => x.icon));
+      model = next; lastRaw = a + b;
       $('title').textContent = document.title = model.title;
       readHash(); build();
       if (first) show(true); else { panel.innerHTML = renderPanel(model, view, sel); }
