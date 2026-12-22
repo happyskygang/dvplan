@@ -87,13 +87,14 @@ export function buildModel(inv, st) {
     services.push(o); part.services.push(o);
   }
   const serviceOf = new Map(services.map(s => [s.id, s]));
-  const vms = [];
+  const vms = [], target = inv.vmTargetPct ?? 50;
   for (const v of inv.vms || []) {
     const service = serviceOf.get(v.service);
     if (!service) { errors.push(`VM ${v.id}: 서비스 "${v.service}"가 없습니다`); continue; }
     const part = service.part;
     const o = { kind: 'vm', ...v, ...sVms[v.id], service, part, state: state(sVms[v.id]?.state, `VM ${v.id}`) };
-    o.idle = o.state === 'ok' && o.cpuPct != null && o.memPct != null && o.cpuPct < 5 && o.memPct < 15;
+o.measured = o.state !== 'off' && o.cpuPct != null && o.memPct != null;
+    o.low = o.measured && o.cpuPct < target && o.memPct < target;   // CPU와 메모리 모두 권장 사용률 미만
     service.vms.push(o); part.vms.push(o); vms.push(o);
   }
   // 서비스 안의 VM 연결 (복제, DB 연결 등). 한쪽이 꺼지거나 고장이면 끊긴 것으로 본다
@@ -107,13 +108,18 @@ export function buildModel(inv, st) {
     for (const v of s.vms) { v.down = down(v); v.control = v.control ?? /제어|control|master/i.test(v.role || ''); }
   }
   const sum = (a, k) => a.reduce((t, x) => t + (x[k] || 0), 0);
+  // 평균 사용률은 VM 크기로 가중한다 (큰 VM이 더 크게 반영)
+  for (const s of services) {
+    const on = s.vms.filter(v => v.measured), avg = (pct, size) => on.length ? on.reduce((t, v) => t + v[pct] * (v[size] || 1), 0) / on.reduce((t, v) => t + (v[size] || 1), 0) : null;
+    s.cpuPct = avg('cpuPct', 'vcpu'); s.memPct = avg('memPct', 'memGB');
+  }
   for (const p of [...parts, ...services]) { p.vcpu = sum(p.vms, 'vcpu'); p.memGB = sum(p.vms, 'memGB'); }
   for (const p of parts) p.usedTB = sum(p.buckets, 'usedTB');
 
   const issues = [...nodes, ...drives, ...vms].filter(x => x.state !== 'ok').sort((a, b) => SEVERITY[a.state] - SEVERITY[b.state]);
   return {
     title: inv.title || '인프라 구성 현황', sample: !!inv.sample, updatedAt: st.updatedAt, errors,
-    parts, racks, nodes, drives, vms, buckets, sets, issues, nodeOf, driveOf, partOf, services, serviceOf,
+    target, parts, racks, nodes, drives, vms, buckets, sets, issues, nodeOf, driveOf, partOf, services, serviceOf,
     minioPart: partOf.get(inv.minio?.part), minioNodes: nodes.filter(n => n.minio),
     vmOf: new Map(vms.map(v => [v.id, v])),
     usableTB: sum(sets, 'usableTB'), usedTB: sum(buckets, 'usedTB'),

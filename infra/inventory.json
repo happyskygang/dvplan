@@ -1,13 +1,14 @@
 {
   "title": "인프라 구성 현황",
   "sample": true,
+  "vmTargetPct": 50,
   "racks": [
     {"id": "R1", "name": "랙 1", "units": 42},
     {"id": "R2", "name": "랙 2", "units": 42},
     {"id": "R3", "name": "랙 3", "units": 42}
   ],
   "parts": [
-    {"id": "part1", "name": "1파트", "color": "#73802f"},
+    {"id": "part1", "name": "1파트", "color": "#c75b8e"},
     {"id": "part2", "name": "2파트", "color": "#1f8f80"},
     {"id": "part3", "name": "3파트", "color": "#7b5bb5"}
   ],
@@ -61,15 +62,15 @@
     {"id": "github-2", "service": "github", "role": "복제본", "vcpu": 16, "memGB": 128, "diskGB": 2000},
     {"id": "bitbucket-1", "service": "bitbucket", "role": "앱", "vcpu": 8, "memGB": 32, "diskGB": 1000},
     {"id": "bitbucket-db-1", "service": "bitbucket", "role": "DB", "vcpu": 8, "memGB": 32, "diskGB": 500},
-    {"id": "svn-1", "service": "svn", "role": "서버", "vcpu": 4, "memGB": 16, "diskGB": 2000},
+    {"id": "svn-1", "avatar": true, "service": "svn", "role": "서버", "vcpu": 4, "memGB": 16, "diskGB": 2000},
     {"id": "ci-master-1", "service": "ci", "role": "제어", "vcpu": 4, "memGB": 16, "diskGB": 100},
     {"id": "ci-master-2", "service": "ci", "role": "제어", "vcpu": 4, "memGB": 16, "diskGB": 100},
     {"id": "ci-master-3", "service": "ci", "role": "제어", "vcpu": 4, "memGB": 16, "diskGB": 100},
-    {"id": "ci-worker-1", "service": "ci", "role": "작업", "vcpu": 16, "memGB": 64, "diskGB": 500},
-    {"id": "ci-worker-2", "service": "ci", "role": "작업", "vcpu": 16, "memGB": 64, "diskGB": 500},
-    {"id": "ci-worker-3", "service": "ci", "role": "작업", "vcpu": 16, "memGB": 64, "diskGB": 500},
-    {"id": "ci-worker-4", "service": "ci", "role": "작업", "vcpu": 16, "memGB": 64, "diskGB": 500},
-    {"id": "ci-worker-5", "service": "ci", "role": "작업", "vcpu": 16, "memGB": 64, "diskGB": 500},
+    {"id": "ci-worker-1", "avatar": true, "service": "ci", "role": "작업", "vcpu": 16, "memGB": 64, "diskGB": 500},
+    {"id": "ci-worker-2", "avatar": true, "service": "ci", "role": "작업", "vcpu": 16, "memGB": 64, "diskGB": 500},
+    {"id": "ci-worker-3", "avatar": true, "service": "ci", "role": "작업", "vcpu": 16, "memGB": 64, "diskGB": 500},
+    {"id": "ci-worker-4", "avatar": true, "service": "ci", "role": "작업", "vcpu": 16, "memGB": 64, "diskGB": 500},
+    {"id": "ci-worker-5", "avatar": true, "service": "ci", "role": "작업", "vcpu": 16, "memGB": 64, "diskGB": 500},
     {"id": "data-etl-1", "service": "analytics", "role": "수집", "vcpu": 16, "memGB": 64, "diskGB": 500},
     {"id": "data-db-1", "service": "analytics", "role": "DB", "vcpu": 24, "memGB": 128, "diskGB": 2000},
     {"id": "ai-serve-1", "service": "serving", "role": "API", "vcpu": 16, "memGB": 64, "diskGB": 300},
