@@ -31,10 +31,13 @@
   .lb b { display:block; font-weight:700; }
   .lb.zone { font-size:14px; font-weight:700; color:var(--sub); }
   .lb.box { background:var(--panel); border-radius:5px; padding:3px 8px; box-shadow:0 1px 3px rgba(28,38,41,.18); }
+  .lb.on { color:#fff; } .lb.on b { display:inline; }
   .lb.pin { color:#fff; font-weight:600; border-radius:5px; padding:3px 8px; pointer-events:auto; }
   .pin.failed { background:var(--failed); } .pin.warn { background:var(--warn); } .pin.healing { background:var(--healing); } .pin.off { background:var(--off); }
   #tip { position:absolute; display:none; pointer-events:none; background:var(--ink); color:#fff; border-radius:5px; padding:6px 10px; font-size:13px; white-space:nowrap; z-index:3; }
-  #hint { position:absolute; left:20px; bottom:14px; color:var(--sub); font-size:12px; pointer-events:none; }
+  #door { position:absolute; left:20px; top:16px; padding:6px 12px; border-radius:6px; background:var(--panel); box-shadow:0 1px 3px rgba(28,38,41,.18); }
+  #door:hover { background:var(--hover); }
+  #hint { position:absolute; left:12px; bottom:12px; color:var(--sub); font-size:12px; pointer-events:none; background:var(--bg); border-radius:5px; padding:3px 8px; }
 
   aside { background:var(--panel); border-left:1px solid var(--line); overflow:auto; padding:18px 20px 32px; }
   aside h2 { font-size:19px; line-height:1.35; margin:0 0 4px; }
@@ -77,11 +80,11 @@
   <nav aria-label="보기">
     <button data-view="all">전체 구성</button>
     <button data-view="disk">디스크 상태</button>
-    <button data-view="parts">파트별 사용</button>
+    <button data-view="parts">VM 서비스</button>
   </nav>
   <span id="fresh" role="status"></span>
 </header>
-<main id="stage"><div id="labels"></div><div id="tip"></div><div id="hint">끌면 회전, 휠로 확대, 누르면 자세히</div></main>
+<main id="stage"><div id="labels"></div><div id="tip"></div><button id="door">랙 문 닫기</button><div id="hint">끌면 회전, 휠로 확대, 누르면 자세히</div></main>
 <aside id="panel" aria-live="polite">불러오는 중</aside>
 <script type="module" src="./infra/app.js"></script>
 </body>

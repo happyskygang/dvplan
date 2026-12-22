@@ -19,7 +19,7 @@ export function buildModel(inv, st) {
     errors.push(`${where}: 알 수 없는 상태 "${v}"`); return 'warn';
   };
 
-  const parts = (inv.parts || []).map(p => ({ kind: 'part', ...p, vms: [], buckets: [], nodes: [] }));
+  const parts = (inv.parts || []).map(p => ({ kind: 'part', ...p, vms: [], buckets: [], nodes: [], services: [] }));
   const partOf = new Map(parts.map(p => [p.id, p]));
   const racks = (inv.racks || []).map(r => ({ units: 42, ...r, nodes: [] }));
   const rackOf = new Map(racks.map(r => [r.id, r]));
@@ -53,6 +53,7 @@ export function buildModel(inv, st) {
   const sets = [];
   for (const pool of inv.minio?.pools || []) {
     const pn = pool.nodes.map(id => nodeOf.get(id) || void errors.push(`MinIO ${pool.name}: 서버 ${id}가 없습니다`)).filter(Boolean);
+    pn.forEach(n => { n.minio = true; });
     const list = pn.flatMap(n => n.drives).sort((a, b) => a.slot - b.slot || pn.indexOf(a.node) - pn.indexOf(b.node));
     if (list.length % pool.setSize) errors.push(`MinIO ${pool.name}: 디스크 ${list.length}개가 세트 크기 ${pool.setSize}로 나누어지지 않습니다`);
     const own = Array.from({ length: Math.ceil(list.length / pool.setSize) }, (_, i) => ({ name: `${pool.name} 세트 ${i + 1}`, size: pool.setSize, parity: pool.parity, drives: [] }));
@@ -77,21 +78,33 @@ export function buildModel(inv, st) {
     const o = { ...b, usedTB: 0, ...sBuckets[b.name], part };
     part.buckets.push(o); buckets.push(o);
   }
+  // VM 위의 서비스 (GitHub, CI 등). cluster가 "k8s"면 VM을 k8s로 묶은 것
+  const services = [];
+  for (const s of inv.services || []) {
+    const part = partOf.get(s.part);
+    if (!part) { errors.push(`서비스 ${s.name}: 파트 "${s.part}"가 없습니다`); continue; }
+    const o = { kind: 'service', ...s, part, vms: [] };
+    services.push(o); part.services.push(o);
+  }
+  const serviceOf = new Map(services.map(s => [s.id, s]));
   const vms = [];
   for (const v of inv.vms || []) {
-    const part = partOf.get(v.part);
-    if (!part) { errors.push(`VM ${v.id}: 파트 "${v.part}"가 없습니다`); continue; }
-    const o = { kind: 'vm', ...v, ...sVms[v.id], part, state: state(sVms[v.id]?.state, `VM ${v.id}`) };
+    const service = serviceOf.get(v.service);
+    if (!service) { errors.push(`VM ${v.id}: 서비스 "${v.service}"가 없습니다`); continue; }
+    const part = service.part;
+    const o = { kind: 'vm', ...v, ...sVms[v.id], service, part, state: state(sVms[v.id]?.state, `VM ${v.id}`) };
     o.idle = o.state === 'ok' && o.cpuPct != null && o.memPct != null && o.cpuPct < 5 && o.memPct < 15;
-    part.vms.push(o); vms.push(o);
+    service.vms.push(o); part.vms.push(o); vms.push(o);
   }
   const sum = (a, k) => a.reduce((t, x) => t + (x[k] || 0), 0);
-  for (const p of parts) { p.usedTB = sum(p.buckets, 'usedTB'); p.vcpu = sum(p.vms, 'vcpu'); p.memGB = sum(p.vms, 'memGB'); }
+  for (const p of [...parts, ...services]) { p.vcpu = sum(p.vms, 'vcpu'); p.memGB = sum(p.vms, 'memGB'); }
+  for (const p of parts) p.usedTB = sum(p.buckets, 'usedTB');
 
   const issues = [...nodes, ...drives, ...vms].filter(x => x.state !== 'ok').sort((a, b) => SEVERITY[a.state] - SEVERITY[b.state]);
   return {
     title: inv.title || '인프라 구성 현황', sample: !!inv.sample, updatedAt: st.updatedAt, errors,
-    parts, racks, nodes, drives, vms, buckets, sets, issues, nodeOf, driveOf, partOf,
+    parts, racks, nodes, drives, vms, buckets, sets, issues, nodeOf, driveOf, partOf, services, serviceOf,
+    minioPart: partOf.get(inv.minio?.part), minioNodes: nodes.filter(n => n.minio),
     vmOf: new Map(vms.map(v => [v.id, v])),
     usableTB: sum(sets, 'usableTB'), usedTB: sum(buckets, 'usedTB'),
     minLeft: sets.length ? Math.min(...sets.map(s => s.left)) : null,

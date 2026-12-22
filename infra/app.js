@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { serverFront, driveFront, switchFront, railTexture, doorTexture } from './hardware.js';
 import { buildModel, STATE } from './model.js';
 import { renderPanel, tipText, esc, num } from './panel.js';
 
@@ -10,7 +12,7 @@ const STATUS_URL = q.get('status') || './infra/status.json';            // 상�
 const REFRESH_SEC = 30;
 const STALE_MIN = 10;     // 상태가 이보다 오래되면 경고 (샘플 데이터는 제외)
 const COLOR = {
-  bg: 0xe6ebea, plate: 0xf1f4f3, frame: 0xc3ccca, node: 0x303b40, dim: 0xc9d1cf, pipe: 0x98a5a3,
+  bg: 0xe6ebea, plate: 0xf1f4f3, frame: 0xc3ccca, node: 0x23282a, minio: 0x17364a, dim: 0xc9d1cf,
   ok: 0x9fc0af, warn: 0xf0a21c, failed: 0xe02b20, healing: 0x2b83e0, off: 0x8b979a,
 };
 
@@ -33,8 +35,10 @@ controls.maxPolarAngle = Math.PI * 0.48;
 controls.minDistance = 1.5;
 controls.addEventListener('change', () => draw());
 controls.addEventListener('start', () => { fly = null; });
-scene.add(new THREE.HemisphereLight(0xffffff, 0xb9c4c1, 2.1));
-const sun = new THREE.DirectionalLight(0xffffff, 1.7);
+scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.45;
+scene.add(new THREE.HemisphereLight(0xffffff, 0xb9c4c1, 0.95));
+const sun = new THREE.DirectionalLight(0xffffff, 1.45);
 sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0005; sun.shadow.normalBias = 0.02; sun.shadow.radius = 5;
 scene.add(sun, sun.target);
 
@@ -52,35 +56,58 @@ function box(parent, w, h, d, x, y, z, m, { cast = true, receive = true, obj } =
   if (obj) { b.userData.obj = obj; pickables.push(b); }
   return b;
 }
-function nameplate(text) {
+function nameplate(text, sub, bg = '#303b40') {
   const c = document.createElement('canvas'); c.width = 256; c.height = 96;
   const g = c.getContext('2d');
-  g.fillStyle = '#303b40'; g.fillRect(0, 0, 256, 96);
-  g.fillStyle = '#ffffff'; g.font = '600 50px system-ui, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle';
-  g.fillText(text, 128, 50, 240);
+  if (bg) { g.fillStyle = bg; g.fillRect(0, 0, 256, 96); }
+  g.fillStyle = '#ffffff'; g.font = `600 ${sub ? 42 : 50}px system-ui, sans-serif`; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillText(text, 128, sub ? 28 : 50, 240);
+  if (sub) { g.font = '500 36px system-ui, sans-serif'; g.fillStyle = '#c4d8e2'; g.fillText(sub, 128, 72, 240); }
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8;
-  return new THREE.MeshBasicMaterial({ map: t });
+  return new THREE.MeshBasicMaterial({ map: t, transparent: !bg });
 }
 
-// 크기 (장면 단위). 실제 비율보다 납작하게 해서 디스크가 잘 보이게 한다.
-const RW = 1.24, RD = 1.2, RGAP = 0.14, UH = 0.115, BASE = 0.12, NW = 1.06, ND = 1.0;
-const TANK_R = 0.62, TANK_H = 2.5, CELL = 0.42;
+// 랙 크기는 실제 비율: 폭 600mm = 1.24, 1U = 44.45mm, 깊이 1070mm, 장비 폭 482.6mm(19인치)
+const MM = 1.24 / 600, RW = 600 * MM, RD = 1070 * MM, RGAP = 0.02, UH = 44.45 * MM, BASE = 0.2, NW = 482.6 * MM, ND = 760 * MM;
+const FZ = RD / 2 - 0.1;       // 장비 앞면의 z
+const VD = 1.2;                // VM 선반 깊이
+const CELL = 0.44;
 
-function label(cls, html, pos, prio, { obj, shift = [0, 0] } = {}) {
+function label(cls, html, pos, prio, { obj, shift = [0, 0], half } = {}) {
   const el = document.createElement(obj ? 'button' : 'div');
   el.className = 'lb ' + cls; el.innerHTML = html;
   if (obj) el.onclick = () => select(obj);
   labelBox.append(el);
-  labels.push({ el, pos, prio, shift, w: el.offsetWidth, h: el.offsetHeight, isPin: cls.startsWith('pin') });
+  labels.push({ el, pos, prio, shift, w: el.offsetWidth, h: el.offsetHeight, fixed: cls === 'on', half });
 }
+
+const driveMat = new Map();
+function driveMats(state) {
+  if (!driveMat.has(state)) {
+    const bad = state !== 'ok', c = '#' + COLOR[state].toString(16).padStart(6, '0'), map = driveFront(bad ? c : null);
+    const face = new THREE.MeshStandardMaterial({ map, roughness: 0.5, metalness: 0.2, ...(bad ? { emissive: 0xffffff, emissiveMap: map, emissiveIntensity: 0.45 } : {}) });
+    const side = mat(bad ? COLOR[state] : 0x15191b);
+    driveMat.set(state, [side, side, side, side, face, side]);
+  }
+  return driveMat.get(state);
+}
+let doorsClosed = false, doors = [];
+$('door').onclick = e => {
+  doorsClosed = !doorsClosed; doors.forEach(d => { d.visible = doorsClosed; });
+  e.currentTarget.textContent = doorsClosed ? '랙 문 열기' : '랙 문 닫기'; draw();
+};
+const nodeColor = n => n.state !== 'ok' ? COLOR[n.state] : n.minio ? COLOR.minio : COLOR.node;
 
 function build() {
   if (world) {
     scene.remove(world);
-    world.traverse(o => { if (o.geometry && o.geometry !== BOX) o.geometry.dispose(); if (o.material?.map) { o.material.map.dispose(); o.material.dispose(); } });
+    world.traverse(o => { if (o.geometry && o.geometry !== BOX) o.geometry.dispose();
+      if ([...driveMat.values()].includes(o.material)) return;   // 디스크 재질은 계속 쓴다
+      for (const mt of [o.material].flat()) if (mt?.map) { mt.map.dispose(); mt.dispose(); }
+    });
   }
   world = new THREE.Group(); scene.add(world);
-  pickables = []; labels = []; labelBox.textContent = '';
+  pickables = []; labels = []; doors = []; labelBox.textContent = '';
   const m = model;
 
   // 1) 베어메탈 랙
@@ -88,116 +115,156 @@ function build() {
   let rackTop = 0;
   m.racks.forEach((r, i) => {
     const g = new THREE.Group(); g.position.x = i * (RW + RGAP) + RW / 2; world.add(g);
-    const H = BASE + r.units * UH + 0.08; rackTop = Math.max(rackTop, H);
-    for (const x of [-1, 1]) box(g, 0.05, H, RD, x * (RW / 2 - 0.025), H / 2, 0, mat(COLOR.frame));
-    box(g, RW, 0.06, RD, 0, H - 0.03, 0, mat(COLOR.frame));
-    box(g, RW, BASE, RD, 0, BASE / 2, 0, mat(COLOR.frame));
-    box(g, RW - 0.1, H - 0.1, 0.03, 0, H / 2, -RD / 2 + 0.02, mat(0xdfe5e3));
-    label('box', `<b>${esc(r.name || r.id)}</b>`, new THREE.Vector3(g.position.x, H + 0.16, RD / 2), 5);
-    for (const n of r.nodes) {
-      const h = n.h * UH - 0.014, ng = new THREE.Group();
-      ng.position.set(0, BASE + (n.u - 1 + n.h / 2) * UH, 0); g.add(ng); n.mesh = ng;
-      box(ng, NW, h, ND, 0, 0, RD / 2 - ND / 2 - 0.05, mat(n.state === 'ok' ? COLOR.node : COLOR[n.state]), { obj: n });
-      const fz = RD / 2 - 0.05;
-      if (n.part) n.strip = box(ng, 0.035, h, 0.02, -NW / 2 + 0.0175, 0, fz + 0.01, mat(n.part.color), { cast: false });
-      const ph = Math.min(h * 0.8, 0.085);
-      const pl = new THREE.Mesh(new THREE.PlaneGeometry(ph * 256 / 96, ph), nameplate(n.id));
-      pl.position.set(-NW / 2 + 0.16, 0, fz + 0.003); ng.add(pl);
-      if (n.drives.length) {
-        const x0 = -NW / 2 + 0.29, w = (NW - 0.31) / Math.max(12, n.drives.length);
-        for (const d of n.drives) {
-          const bad = d.state !== 'ok';
-          d.mesh = box(ng, w * 0.8, h * 0.82, bad ? 0.06 : 0.03, x0 + w * (d.slot - 0.5), 0, fz + (bad ? 0.03 : 0.015),
-            mat(COLOR[d.state], bad ? { emissive: COLOR[d.state], emissiveIntensity: 0.35 } : {}), { obj: d, cast: bad });
-          if (bad) label(`pin ${d.state}`, `${esc(n.id)} 슬롯 ${d.slot} ${STATE[d.state]}`, new THREE.Vector3(g.position.x + x0 + w * (d.slot - 0.5), ng.position.y + h / 2, fz + 0.05), d.state === 'failed' ? 0 : 1, { obj: d, shift: [0, -16] });
-        }
+    const H = BASE + r.units * UH + 0.1, black = mat(0x1d2123, { metalness: 0.5, roughness: 0.5 }), steel = mat(0x8d9699, { metalness: 0.7, roughness: 0.4 });
+    rackTop = Math.max(rackTop, H);
+    for (const x of [-1, 1]) {
+      for (const z of [-1, 1]) {
+        box(g, 0.07, H - 0.06, 0.07, x * (RW / 2 - 0.035), H / 2 + 0.03, z * (RD / 2 - 0.035), black);
+        const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 0.06, 16), steel); foot.position.set(x * (RW / 2 - 0.1), 0.03, z * (RD / 2 - 0.12)); g.add(foot);
       }
-      if (n.state !== 'ok') label(`pin ${n.state}`, `${esc(n.id)} ${STATE[n.state]}`, new THREE.Vector3(g.position.x, ng.position.y + h / 2, fz), 0, { obj: n, shift: [0, -16] });
+      box(g, 0.015, H - 0.16, RD - 0.14, x * (RW / 2 - 0.012), H / 2 + 0.02, 0, black);
+      // 19인치 레일: 사각 구멍과 U 번호
+      const rail = new THREE.Mesh(new THREE.PlaneGeometry(0.075, r.units * UH), new THREE.MeshStandardMaterial({ map: railTexture(r.units, x), roughness: 0.6, metalness: 0.2 }));
+      rail.position.set(x * (NW / 2 + 0.0375), BASE + r.units * UH / 2, FZ - 0.004); g.add(rail);
+      box(g, 0.02, r.units * UH, 0.08, x * (NW / 2 - 0.012), BASE + r.units * UH / 2, FZ - 0.05, black, { cast: false });
+      box(g, 0.05, r.units * UH, 0.05, x * (NW / 2 - 0.01), BASE + r.units * UH / 2, -RD / 2 + 0.3, black, { cast: false });
+      // 뒤쪽 세로 전원 분배기(PDU)
+      box(g, 0.1, r.units * UH * 0.92, 0.09, x * (RW / 2 - 0.13), BASE + r.units * UH / 2, -RD / 2 + 0.14, mat(0x33393c), { cast: false });
+      for (let k = 0; k < 12; k++) box(g, 0.055, 0.1, 0.01, x * (RW / 2 - 0.13), BASE + r.units * UH * (0.09 + k * 0.075), -RD / 2 + 0.19, mat(k % 4 === 3 ? 0x8f2f2a : 0x0e1112), { cast: false });
+    }
+    box(g, RW, 0.05, RD, 0, H - 0.025, 0, black);
+    box(g, RW, 0.08, RD, 0, 0.1, 0, black);
+    box(g, RW - 0.14, 0.08, 0.03, 0, BASE - 0.05, RD / 2 - 0.02, black);
+    box(g, RW - 0.14, 0.08, 0.03, 0, H - 0.07, RD / 2 - 0.02, black);
+    box(g, RW - 0.1, H - 0.2, 0.012, 0, H / 2, -RD / 2 + 0.02, mat(0x2a3033, { metalness: 0.3 }));
+    // 앞문: 타공 철판. 기본은 떼어 둔 상태이고 단추로 닫아 볼 수 있다
+    const door = new THREE.Group(); door.position.set(0, H / 2 + 0.03, RD / 2 + 0.02); door.visible = doorsClosed; g.add(door); doors.push(door);
+    const dt = doorTexture(); dt.repeat.set(26, 26 * (H - 0.2) / (RW - 0.14));
+    const perf = new THREE.Mesh(new THREE.PlaneGeometry(RW - 0.14, H - 0.2), new THREE.MeshStandardMaterial({ map: dt, transparent: true, roughness: 0.5, metalness: 0.4, depthWrite: false })); door.add(perf);
+    for (const x of [-1, 1]) box(door, 0.07, H - 0.06, 0.03, x * (RW / 2 - 0.035), 0, 0, black, { cast: false });
+    for (const y of [-1, 1]) box(door, RW - 0.14, 0.07, 0.03, 0, y * (H / 2 - 0.065), 0, black, { cast: false });
+    box(door, 0.035, 0.34, 0.04, RW / 2 - 0.035, 0, 0.03, steel, { cast: false });
+    label('box', `<b>${esc(r.name || r.id)}</b>`, new THREE.Vector3(g.position.x, BASE / 2, RD / 2), 5);
+    for (const n of r.nodes) {
+      const h = n.h * UH - 0.006, ng = new THREE.Group(), sw = n.role === 'switch', depth = sw ? ND * 0.6 : ND;
+      ng.position.set(0, BASE + (n.u - 1 + n.h / 2) * UH, 0); g.add(ng); n.mesh = ng;
+      // 몸통은 강판, 앞판은 무늬를 입힌 판
+      const inner = NW - 0.07;
+      box(ng, inner, h, depth, 0, 0, FZ - depth / 2, mat(0xa9b1b4, { metalness: 0.6, roughness: 0.42 }), { obj: n });
+      box(ng, inner * 0.94, 0.004, depth * 0.3, 0, h / 2, FZ - depth * 0.2, mat(0x959ea1, { metalness: 0.6, roughness: 0.5 }), { cast: false });
+      for (const x of [-1, 1]) box(ng, 0.014, Math.min(h * 0.6, 0.06), depth, x * (inner / 2 + 0.009), 0, FZ - depth / 2 - 0.02, mat(0x6f787b, { metalness: 0.7, roughness: 0.35 }), { cast: false });
+      const bays = n.drives.length, LX = 0.25, pitch = bays ? Math.min(0.046, (NW - LX - 0.06) / bays) : 0;
+      const tex = sw ? switchFront(n) : serverFront(n, { bg: '#' + nodeColor(n).toString(16).padStart(6, '0'), tag: n.part?.color, sub: n.h > 1 && n.minio ? 'MinIO' : '', aspect: NW / h, bayFrom: LX / NW, bayTo: (LX + pitch * bays) / NW });
+      const front = new THREE.Mesh(BOX, [0, 0, 0, 0, 1, 0].map(f => f ? new THREE.MeshStandardMaterial({ map: tex, roughness: 0.55, metalness: 0.25 }) : mat(0x1d2123)));
+      front.scale.set(NW, h, 0.02); front.position.z = FZ + 0.01; front.castShadow = true; front.userData.obj = n; pickables.push(front); ng.add(front);
+      const fz = FZ + 0.02;
+      for (const d of n.drives) {
+        const bad = d.state !== 'ok', x = -NW / 2 + LX + pitch * (d.slot - 0.5), dep = bad ? 0.05 : 0.022;
+        d.mesh = new THREE.Mesh(BOX, driveMats(d.state)); d.mesh.scale.set(pitch * 0.9, h * 0.88, dep); d.mesh.position.set(x, 0, fz + dep / 2);
+        d.mesh.userData.obj = d; pickables.push(d.mesh); ng.add(d.mesh);
+        if (bad) label(`pin ${d.state}`, `${esc(n.id)} 슬롯 ${d.slot} ${STATE[d.state]}`, new THREE.Vector3(g.position.x + x, ng.position.y + h / 2, fz + 0.05), d.state === 'failed' ? 0 : 1, { obj: d, shift: [0, -16] });
+      }
+      if (sw) for (let k = 0; k < 7; k++) {   // 스위치에서 옆 케이블 통로로 가는 선
+        const x = -NW * 0.3 + k * 0.1, side = k < 4 ? -1 : 1, y = ng.position.y, ex = side * (RW / 2 - 0.1), low = y - 0.45 - k * 0.12;
+        const c = new THREE.CatmullRomCurve3([[x, y, fz], [x, y - 0.03, fz + 0.07], [ex * 0.93, y - 0.09, fz + 0.06], [ex, y - 0.25, fz + 0.02], [ex, low, fz]].map(v => new THREE.Vector3(...v)));
+        const t = new THREE.Mesh(new THREE.TubeGeometry(c, 28, 0.0075, 6), mat([0x3f8fc4, 0x37b3ac, 0xd9b53a][k % 3])); g.add(t);
+      }
+      if (n.state !== 'ok') label(`pin ${n.state}`, `${esc(n.id)} ${STATE[n.state]}`, new THREE.Vector3(g.position.x, ng.position.y + h / 2, FZ), 0, { obj: n, shift: [0, -16] });
     }
   });
   const pad = 0.3, plateZ = RD / 2 + 0.55;
   box(world, rackW + pad * 2, 0.04, RD + 1.1, rackW / 2, -0.02, 0, mat(COLOR.plate), { cast: false });
   label('zone', '베어메탈 서버 (Kubernetes)', new THREE.Vector3(rackW / 2, 0, plateZ), 3, { shift: [0, 14] });
 
-  // 2) MinIO 탱크: 전체 높이 = 쓸 수 있는 용량, 색 층 = 파트별 사용량
-  const tx = rackW + 0.6 + TANK_R;
-  const tank = new THREE.Group(); tank.position.x = tx; world.add(tank);
-  const cap = Math.max(m.usableTB, m.usedTB, 1);
-  let y = 0.06;
-  const cyl = (r, h, yy, mm, obj) => {
-    const c = new THREE.Mesh(new THREE.CylinderGeometry(r, r, h, 48), mm); c.position.y = yy + h / 2; c.castShadow = c.receiveShadow = true;
-    c.userData.obj = obj; pickables.push(c); tank.add(c); return c;
-  };
-  const minio = { kind: 'minio', id: 'all' };
-  cyl(TANK_R + 0.08, 0.06, 0, mat(COLOR.frame), minio);
-  for (const p of m.parts) {
-    const h = p.usedTB / cap * TANK_H;
-    if (h > 0) { p.layer = cyl(TANK_R - 0.03, h, y, mat(p.color), p); y += h; } else p.layer = null;
-  }
-  const glass = new THREE.Mesh(new THREE.CylinderGeometry(TANK_R, TANK_R, TANK_H, 48, 1, true), mat(0xffffff, { transparent: true, opacity: 0.28, side: THREE.DoubleSide, depthWrite: false }));
-  glass.position.y = 0.06 + TANK_H / 2; glass.userData.obj = minio; pickables.push(glass); tank.add(glass);
-  const rim = new THREE.Mesh(new THREE.TorusGeometry(TANK_R, 0.018, 8, 64), mat(COLOR.pipe)); rim.rotation.x = Math.PI / 2; rim.position.y = 0.06 + TANK_H; tank.add(rim);
-  label('box', `<b>MinIO</b>${num(m.usedTB)} / ${num(m.usableTB)}TB`, new THREE.Vector3(tx, TANK_H + 0.2, 0), 2);
-  if (m.sets.length) box(world, tx - rackW, 0.03, 0.16, (rackW + tx) / 2, 0.02, 0, mat(COLOR.pipe), { cast: false });
-
-  // 3) 파트별 VM 구역: 위아래 두 줄, 기둥 높이 = vCPU
-  const maxVm = Math.max(1, ...m.parts.map(p => p.vms.length));
-  const cols = Math.ceil(Math.sqrt(maxVm)), rows = Math.ceil(maxVm / cols);
-  const iw = Math.max(1.4, cols * CELL + 0.2), id = rows * CELL + 0.3, corridor = 1.0, igap = 0.2;
-  const perRow = Math.ceil(m.parts.length / 2), vx = tx + TANK_R + 0.6;
-  const maxCpu = Math.max(1, ...m.vms.map(v => v.vcpu || 0)), maxUse = Math.max(1, ...m.parts.map(p => p.usedTB));
-  const vw = Math.max(1, perRow) * (iw + igap) - igap, vd = id * 2 + corridor;
-  box(world, vw + pad * 2, 0.04, vd + 1.1, vx + vw / 2, -0.02, 0.25, mat(COLOR.plate), { cast: false });
-  label('zone', '파트별 VM', new THREE.Vector3(vx + vw / 2, 0, vd / 2 + 0.7), 3, { shift: [0, 12] });
-  // 통로 안의 선 순서: 뒤쪽 가까운 파트 … 앞쪽 가까운 파트 (서로 겹치지 않는다)
-  const place = m.parts.map((p, i) => ({ p, col: i % perRow, front: i >= perRow }));
-  const lanes = [...place.filter(a => !a.front).sort((a, b) => a.col - b.col), ...place.filter(a => a.front).sort((a, b) => b.col - a.col)];
-  for (const a of place) {
-    const { p } = a, cx = vx + a.col * (iw + igap) + iw / 2, cz = (a.front ? 1 : -1) * (corridor / 2 + id / 2);
-    p.meshes = [];
-    p.base = box(world, iw, 0.07, id, cx, 0.035, cz, mat(new THREE.Color(p.color).lerp(new THREE.Color(0xffffff), 0.62).getHex()), { obj: p });
-    const n = p.vms.length, c = Math.min(cols, n), rr = Math.ceil(n / cols);
-    // 높은 기둥을 뒤쪽에 두어 앞에서 다 보이게
-    p.vms.slice().sort((u, v) => (v.vcpu || 0) - (u.vcpu || 0)).forEach((v, k) => {
-      const h = 0.1 + (v.vcpu || 0) / maxCpu * 0.85;
-      v.mesh = box(world, 0.29, h, 0.29, cx + (k % cols - (c - 1) / 2) * CELL, 0.07 + h / 2, cz + (Math.floor(k / cols) - (rr - 1) / 2) * CELL, mat(p.color), { obj: v });
-      if (v.state !== 'ok') label(`pin ${v.state}`, `${esc(v.id)} ${STATE[v.state]}`, new THREE.Vector3(v.mesh.position.x, h + 0.1, v.mesh.position.z), 4, { obj: v, shift: [0, -14] });
-    });
-    label('box', `<b style="color:${esc(p.color)}">${esc(p.name)}</b>VM ${n}대, ${num(p.usedTB)}TB`, a.front ? new THREE.Vector3(cx, 0.05, cz + id / 2) : new THREE.Vector3(cx, 1.05, cz - id / 2), 2, { shift: [0, a.front ? 8 : -22] });
-    if (p.usedTB > 0) {
-      const w = 0.03 + p.usedTB / maxUse * 0.12, li = lanes.indexOf(a), lz = (li - (lanes.length - 1) / 2) * (corridor - 0.2) / Math.max(1, lanes.length - 1);
-      const ez = (a.front ? 1 : -1) * corridor / 2;
-      p.pipes = [box(world, cx - tx + w / 2, 0.03, w, (tx + cx + w / 2) / 2, 0.02, lz, mat(p.color), { cast: false }),
-        box(world, w, 0.03, Math.abs(ez - lz), cx, 0.02, (ez + lz) / 2, mat(p.color), { cast: false })];
-    } else p.pipes = [];
+  // 2) MinIO 용량 막대: 랙 위에 얹는다. 전체 길이 = 쓸 수 있는 용량, 색 = 파트별 사용량
+  const minio = { kind: 'minio', id: 'all' }, beamY = rackTop + 0.06, BH = 0.3, BD = 0.5;
+  m.parts.forEach(p => { p.layer = null; });
+  if (m.minioNodes.length) {
+    const cap = Math.max(m.usableTB, m.usedTB, 1), L = rackW - 0.08, z = RD / 2 - BD / 2;
+    box(world, rackW, 0.06, BD + 0.08, rackW / 2, beamY, z, mat(COLOR.minio), { obj: minio });
+    let x = 0.04;
+    for (const p of m.parts) {
+      const w = p.usedTB / cap * L; if (w <= 0) continue;
+      p.layer = box(world, w, BH, BD, x + w / 2, beamY + 0.03 + BH / 2, z, mat(p.color), { obj: p });
+      if (w > L * 0.18) label('on', `${esc(p.name)} ${num(p.usedTB)}TB`, new THREE.Vector3(x + w / 2, beamY + 0.03 + BH / 2, RD / 2), -1, { half: w / 2 });
+      x += w;
+    }
+    const free = L + 0.04 - x;
+    if (free > 0.01) box(world, free, BH, BD, x + free / 2, beamY + 0.03 + BH / 2, z, mat(0xffffff, { transparent: true, opacity: 0.55 }), { obj: minio, cast: false });
+    label('box', `<b>MinIO</b>${num(m.usedTB)} / ${num(m.usableTB)}TB 사용`, new THREE.Vector3(rackW / 2, beamY + BH + 0.1, RD / 2), 2, { shift: [0, -18] });
   }
 
-  const right = vx + vw + pad;
+  // 3) VM 플랫폼: 선반 한 칸 = 서비스 하나, 기둥 높이 = vCPU
+  const vx = rackW + 0.9, SH = 1.12, VZ = RD / 2 - VD / 2, TRAY = 0.2, GAP = 0.08;
+  const maxCols = Math.max(8, Math.ceil(Math.max(0, ...m.services.map(s => s.vms.length)) / 3));
+  const shelves = [];
+  for (const s of m.services) {
+    const n = Math.min(maxCols, Math.max(2, s.vms.length));
+    let r = shelves[shelves.length - 1];
+    if (!r || r.n + n > maxCols) shelves.push(r = { n: 0, bays: [] });
+    r.bays.push({ s, n }); r.n += n;
+  }
+  const vw = maxCols * CELL + 0.3, cabH = BASE + shelves.length * SH + 0.06;
+  const maxCpu = Math.max(1, ...m.vms.map(v => v.vcpu || 0));
+  box(world, vw, BASE, VD, vx + vw / 2, BASE / 2, VZ, mat(COLOR.frame));
+  box(world, vw, 0.05, VD, vx + vw / 2, cabH, VZ, mat(COLOR.frame));
+  for (const x of [vx - 0.02, vx + vw + 0.02]) for (const z of [-1, 1]) box(world, 0.04, cabH + 0.025, 0.04, x, (cabH + 0.025) / 2, VZ + z * (VD / 2 - 0.02), mat(COLOR.frame));
+  box(world, vw, cabH, 0.02, vx + vw / 2, cabH / 2, RD / 2 - VD + 0.01, mat(0xeef2f1), { cast: false });
+  shelves.forEach((r, ri) => {
+    const y = BASE + (shelves.length - 1 - ri) * SH; let x = vx;
+    for (const { s, n } of r.bays) {
+      const w = vw * n / r.n, iw = w - GAP, cx = x + w / 2, top = y + TRAY; x += w;
+      box(world, iw, TRAY, VD - 0.06, cx, y + TRAY / 2, VZ, mat(COLOR.plate), { obj: s });
+      s.base = box(world, iw, TRAY, 0.03, cx, y + TRAY / 2, RD / 2 - 0.015, mat(s.part.color), { obj: s, cast: false });
+      label('on', `<b>${esc(s.name)}</b> ${s.cluster ? `${esc(s.cluster)}, ` : ''}VM ${s.vms.length}대`, new THREE.Vector3(cx, y + TRAY / 2, RD / 2), -1, { half: iw / 2 });
+      s.cage = [];
+      if (s.cluster) {   // VM을 묶은 클러스터는 테두리로 감싼다
+        const ch = SH - TRAY - 0.1, zf = RD / 2 - 0.05, cm = mat(s.part.color);
+        for (const sx of [-1, 1]) s.cage.push(box(world, 0.025, ch, 0.025, cx + sx * (iw / 2 - 0.02), top + ch / 2, zf, cm, { cast: false }));
+        s.cage.push(box(world, iw - 0.015, 0.025, 0.025, cx, top + ch, zf, cm, { cast: false }));
+      }
+      const cols = Math.min(s.vms.length, maxCols), rows = Math.ceil(s.vms.length / maxCols), step = Math.min(0.55, (iw - 0.1) / Math.max(1, cols));
+      s.vms.forEach((v, k) => {
+        const h = 0.16 + (v.vcpu || 0) / maxCpu * 0.55, bw = Math.min(0.34, step * 0.84), deep = rows - 1 - Math.floor(k / maxCols);
+        const px = cx + (k % maxCols - (cols - 1) / 2) * step, pz = RD / 2 - 0.3 - (rows - 1 - deep) * 0.36;
+        v.mesh = box(world, bw, h, 0.3, px, top + h / 2, pz, mat(s.part.color), { obj: v });
+        const pl = new THREE.Mesh(new THREE.PlaneGeometry(bw * 0.94, bw * 0.94 * 96 / 256), nameplate(v.role || v.id, '', null));
+        pl.position.set(px, top + h - 0.08, pz + 0.153); world.add(pl);
+        if (v.state !== 'ok') label(`pin ${v.state}`, `${esc(v.id)} ${STATE[v.state]}`, new THREE.Vector3(px, top + h, pz + 0.15), 1, { obj: v, shift: [0, -16] });
+      });
+    }
+  });
+  box(world, vw + pad * 2, 0.04, RD + 1.1, vx + vw / 2, -0.02, 0, mat(COLOR.plate), { cast: false });
+  label('zone', 'VM (받아서 쓰는 가상 서버)', new THREE.Vector3(vx + vw / 2, 0, plateZ), 3, { shift: [0, 14] });
+
+  const right = vx + vw + pad, lowU = Math.min(...m.nodes.map(n => n.u), 1e9), topAll = Math.max(rackTop + 0.75, cabH + 0.1), zf = RD / 2 + 0.6;
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(80, 80), new THREE.ShadowMaterial({ opacity: 0.16 }));
   floor.rotation.x = -Math.PI / 2; floor.position.set(right / 2, -0.05, 0); floor.receiveShadow = true; world.add(floor);
   bounds = {
-    all: new THREE.Box3(new THREE.Vector3(-pad, 0, -vd / 2), new THREE.Vector3(right, rackTop + 0.35, vd / 2 + 0.85)),
-    disk: new THREE.Box3(new THREE.Vector3(0, 0, -RD / 2), new THREE.Vector3(rackW, rackTop + 0.25, RD / 2 + 0.3)),
-    parts: new THREE.Box3(new THREE.Vector3(tx - TANK_R, 0, -vd / 2), new THREE.Vector3(right, TANK_H + 0.3, vd / 2 + 0.85)),
+    all: new THREE.Box3(new THREE.Vector3(-pad, -0.1, -RD / 2), new THREE.Vector3(right, topAll, zf)),
+    disk: new THREE.Box3(new THREE.Vector3(0, lowU < 1e9 ? BASE + (lowU - 2) * UH : 0, 0), new THREE.Vector3(rackW, rackTop + 0.7, RD / 2 + 0.3)),
+    parts: new THREE.Box3(new THREE.Vector3(vx - 0.1, 0, RD / 2 - VD), new THREE.Vector3(right - 0.2, cabH + 0.1, RD / 2 + 0.3)),
   };
   sun.position.set(right / 2 - 5, 11, 9); sun.target.position.set(right / 2, 0, 0);
-  const s = Math.max(right, rackTop, vd) * 0.65;
+  const s = Math.max(right, topAll) * 0.65;
   Object.assign(sun.shadow.camera, { left: -s, right: s, top: s, bottom: -s, near: 0.5, far: 40 }); sun.shadow.camera.updateProjectionMatrix();
   paint();
 }
 
 // 선택에 따라 색을 칠한다 (파트를 고르면 나머지는 회색)
 function paint() {
-  const o = sel?.obj, focus = o?.kind === 'part' ? o : o?.kind === 'vm' ? o.part : null;
-  for (const p of model.parts) {
-    const c = !focus || focus === p ? p.color : COLOR.dim;
-    if (p.layer) p.layer.material = mat(c);
-    p.pipes.forEach(b => { b.material = mat(c); });
-    for (const v of p.vms) v.mesh.material = v.state === 'off' ? mat(COLOR.off, { transparent: true, opacity: 0.45 })
-      : v.state !== 'ok' ? mat(COLOR[v.state]) : mat(o?.kind === 'vm' && o !== v ? COLOR.dim : c);
+  const o = sel?.obj, k = o?.kind;
+  const partOn = p => !o || (k === 'part' ? o === p : k === 'service' || k === 'vm' ? o.part === p : true);
+  const svcOn = s => !o || (k === 'part' ? o === s.part : k === 'service' ? o === s : k === 'vm' ? o.service === s : k !== 'minio');
+  for (const p of model.parts) if (p.layer) p.layer.material = mat(partOn(p) ? p.color : COLOR.dim);
+  for (const s of model.services) {
+    const c = mat(svcOn(s) ? s.part.color : COLOR.dim);
+    s.base.material = c; s.cage.forEach(b => { b.material = c; });
+    for (const v of s.vms) v.mesh.material = v.state === 'off' ? mat(COLOR.off, { transparent: true, opacity: 0.5 })
+      : v.state !== 'ok' ? mat(COLOR[v.state]) : k === 'vm' && o !== v ? mat(COLOR.dim) : c;
   }
   const open = o?.kind === 'node' ? o : o?.kind === 'drive' ? o.node : null;
-  for (const n of model.nodes) n.mesh.position.z = n === open ? 0.3 : 0;   // 고른 서버는 앞으로 뺀다
+  for (const n of model.nodes) n.mesh.position.z = n === open ? 0.75 : 0;   // 고른 서버는 앞으로 뺀다
   world.updateMatrixWorld(true);
   draw();
 }
@@ -205,7 +272,7 @@ function paint() {
 // ---------------- 카메라 ----------------
 let fly = null;
 const reduce = matchMedia('(prefers-reduced-motion: reduce)');
-const DIR = { all: [0.04, 0.6, 1], disk: [0.12, 0.14, 1], parts: [0.05, 0.75, 1], node: [0.25, 0.2, 1], vm: [0.2, 0.7, 1] };
+const DIR = { all: [-0.05, 0.2, 1], disk: [0.12, 0.14, 1], parts: [-0.1, 0.16, 1], node: [0.25, 0.2, 1], vm: [-0.15, 0.25, 1] };
 function frame(b, dir, instant) {
   const center = b.getCenter(new THREE.Vector3()), d = new THREE.Vector3(...dir).normalize();
   const cam = camera.clone(), v = new THREE.Vector3();
@@ -226,9 +293,13 @@ function frame(b, dir, instant) {
 }
 function aim(instant) {
   const o = sel?.obj;
-  if (o?.kind === 'node' || o?.kind === 'drive') frame(new THREE.Box3().setFromObject((o.node || o).mesh).expandByVector(new THREE.Vector3(0.05, 0.3, 0)), DIR.node, instant);
-  else if (o?.kind === 'vm') frame(new THREE.Box3().setFromObject(o.part.base).expandByScalar(0.5), DIR.vm, instant);
-  else if (o) frame(bounds.parts, DIR.parts, instant);
+  const k = o?.kind;
+  if (k === 'node' || k === 'drive') frame(new THREE.Box3().setFromObject((o.node || o).mesh).expandByVector(new THREE.Vector3(0.05, 0.3, 0)), DIR.node, instant);
+  else if (k === 'vm' || k === 'service') {
+    const b = new THREE.Box3().setFromObject((o.service || o).base); b.max.y += 0.85; b.min.y -= 0.15;
+    frame(b.expandByVector(new THREE.Vector3(0.2, 0, 0.1)), DIR.vm, instant);
+  } else if (k === 'minio') frame(bounds.disk, DIR.disk, instant);
+  else if (k === 'part') frame(bounds.all, DIR.all, instant);
   else frame(bounds[view], DIR[view], instant);
 }
 
@@ -254,7 +325,9 @@ function placeLabels() {
     tmp.copy(l.pos).project(camera);
     const r = { x: (tmp.x + 1) / 2 * W - l.w / 2 + l.shift[0], y: (1 - tmp.y) / 2 * H - l.h / 2 + l.shift[1], w: l.w, h: l.h };
     let ok = tmp.z < 1 && Math.abs(tmp.x) < 1.02 && Math.abs(tmp.y) < 1.02;
-    if (ok) {
+    if (ok && l.half) ok = Math.abs(tmp.copy(l.pos).setX(l.pos.x + l.half).project(camera).x - (r.x + l.w / 2) / W * 2 + 1) * W >= l.w;
+    if (ok && l.fixed) ok = !hit(r);
+    else if (ok) {
       r.x = Math.min(W - r.w - 6, Math.max(6, r.x)); r.y = Math.min(H - r.h - 6, Math.max(6, r.y));
       const y0 = r.y;
       for (let k = 1; hit(r) && k <= 5; k++) r.y = y0 - k * 12;   // 겹치면 위로 피하고, 안 되면 숨긴다
@@ -271,10 +344,11 @@ new ResizeObserver(() => {
 }).observe(stage);
 
 // ---------------- 선택 ----------------
-const find = (kind, id) => ({ node: model.nodeOf, drive: model.driveOf, vm: model.vmOf, part: model.partOf }[kind]?.get(id)) || (kind === 'minio' ? { kind, id: 'all' } : null);
+const find = (kind, id) => ({ node: model.nodeOf, drive: model.driveOf, vm: model.vmOf, part: model.partOf, service: model.serviceOf }[kind]?.get(id)) || (kind === 'minio' ? { kind, id: 'all' } : null);
 function show(instant) {
   panel.innerHTML = renderPanel(model, view, sel);
   document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-pressed', b.dataset.view === view));
+  $('door').hidden = view === 'parts' && !sel;
   paint(); aim(instant);
 }
 function saveHash() {
@@ -301,9 +375,7 @@ function pick(e) {
   const r = canvas.getBoundingClientRect();
   mouse.set((e.clientX - r.left) / r.width * 2 - 1, 1 - (e.clientY - r.top) / r.height * 2);
   ray.setFromCamera(mouse, camera);
-  const hits = ray.intersectObjects(pickables, false).map(h => h.object.userData.obj);
-  // 유리(빈 공간)보다 그 안의 색 층을 먼저 고른다
-  return (hits[0]?.kind === 'minio' && hits.find(o => o.kind === 'part' && o.layer)) || hits[0] || null;
+  return ray.intersectObjects(pickables, false)[0]?.object.userData.obj || null;
 }
 let down = null;
 canvas.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY]; tip.style.display = 'none'; });

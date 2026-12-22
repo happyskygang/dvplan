@@ -14,10 +14,10 @@ const back = '<button class="back" data-back>← 돌아가기</button>';
 export const place = d => `${d.node.rack.name || d.node.rack.id}, ${d.node.id}, 슬롯 ${d.slot}`;
 
 function issueRow(x) {
-  const where = x.kind === 'drive' ? place(x) : x.kind === 'node' ? `${x.rack.name || x.rack.id}, ${x.id}` : `${x.part.name}, ${x.id}`;
+  const where = x.kind === 'drive' ? place(x) : x.kind === 'node' ? `${x.rack.name || x.rack.id}, ${x.id}` : `${x.service.name}, ${x.id}`;
   const what = { drive: 'NVMe', node: '서버', vm: 'VM' }[x.kind];
   return `<button class="row" ${go(x.kind, x.id)}><span class="hd"><span>${esc(where)}</span><span class="r">${what} ${st(x.state)}</span></span>
-    ${x.reason || x.purpose ? `<span class="s">${esc(x.reason || x.purpose)}</span>` : ''}</button>`;
+    ${x.reason || x.purpose || x.role ? `<span class="s">${esc(x.reason || x.purpose || x.role)}</span>` : ''}</button>`;
 }
 const issueList = list => list.length ? list.map(issueRow).join('') : '<p>확인할 것이 없습니다.</p>';
 
@@ -37,6 +37,18 @@ function partRow(p, m) {
   return `<button class="row" ${go('part', p.id)}><span class="hd"><span>${sw(p)}${esc(p.name)}</span><span class="r">MinIO ${num(p.usedTB, 1)}TB</span></span>
     ${bar(p.usedTB / max * 100, p.color)}<span class="s">VM ${p.vms.length}대, vCPU ${num(p.vcpu)}, 메모리 ${mem(p.memGB)}</span></button>`;
 }
+// 서비스마다 어디에서 돌아가는지 한 줄로
+function serviceRow(s) {
+  const bad = s.vms.filter(v => v.state !== 'ok').length;
+  return `<button class="row" ${go('service', s.id)}><span class="hd"><span>${sw(s.part)}${esc(s.name)}</span><span class="r">VM ${s.vms.length}대${s.cluster ? `, ${esc(s.cluster)}` : ''}</span></span>
+    <span class="s">${esc(s.purpose)}, ${esc(s.part.name)}</span>${bad ? ` <span class="s st warn">${bad}대 확인 필요</span>` : ''}</button>`;
+}
+function minioRow(m) {
+  if (!m.minioNodes.length) return '';
+  const p = m.minioPart;
+  return `<button class="row" ${go('minio', 'all')}><span class="hd"><span>${p ? sw(p) : ''}MinIO</span><span class="r">베어메탈 ${m.minioNodes.length}대, k8s</span></span>
+    <span class="s">오브젝트 저장소${p ? `, ${esc(p.name)}` : ''}</span></button>`;
+}
 function capacity(m) {
   return `<button class="row" ${go('minio', 'all')}><span class="hd"><span>MinIO 저장 용량</span><span class="r">${num(m.usedTB)} / ${num(m.usableTB)}TB</span></span>
     <div class="bar">${m.parts.map(p => `<i style="width:${m.usableTB ? p.usedTB / m.usableTB * 100 : 0}%;background:${esc(p.color)}"></i>`).join('')}</div>
@@ -46,7 +58,8 @@ function capacity(m) {
 const VIEWS = {
   all: m => `<h2>${headline(m)}</h2><p>${safety(m)}</p>
     <h3>확인할 것</h3>${issueList(m.issues)}
-    <h3>저장소</h3>${capacity(m)}
+    <h3>서비스</h3>${minioRow(m)}${m.services.map(serviceRow).join('')}
+    <h3>MinIO를 누가 쓰나</h3>${capacity(m)}
     <h3>파트별 사용</h3>${m.parts.map(p => partRow(p, m)).join('')}`,
   disk: m => {
     const cnt = s => m.drives.filter(d => d.state === s).length;
@@ -59,43 +72,47 @@ const VIEWS = {
   },
   parts: m => {
     const idle = m.vms.filter(v => v.idle);
-    return `<h2>파트 ${m.parts.length}곳이 VM ${m.vms.length}대 사용</h2><p>파트를 누르면 어디에 쓰는지 볼 수 있습니다.</p>
-    ${m.parts.map(p => partRow(p, m)).join('')}
-    <h3>저장소</h3>${capacity(m)}
+    return `<h2>서비스 ${m.services.length}개가 VM ${m.vms.length}대에서 동작</h2><p>기둥이 높을수록 vCPU가 많습니다.</p>
+    ${m.services.map(serviceRow).join('')}
+    <h3>파트별 사용</h3>${m.parts.map(p => partRow(p, m)).join('')}
     ${idle.length ? `<h3>거의 쓰지 않는 VM</h3><p>CPU 5%, 메모리 15% 미만입니다.</p>${idle.map(vmRow).join('')}` : ''}`;
   },
 };
 function vmRow(v) {
   const use = v.state !== 'ok' ? st(v.state) : v.cpuPct == null ? '' : `CPU ${num(v.cpuPct)}%`;
-  return `<button class="row" ${go('vm', v.id)}><span class="hd"><span>${esc(v.id)}</span><span class="r">${use}</span></span><span class="s">vCPU ${num(v.vcpu)}, 메모리 ${mem(v.memGB)}</span></button>`;
+  return `<button class="row" ${go('vm', v.id)}><span class="hd"><span>${esc(v.id)}</span><span class="r">${use}</span></span><span class="s">${v.role ? `${esc(v.role)}, ` : ''}vCPU ${num(v.vcpu)}, 메모리 ${mem(v.memGB)}</span></button>`;
 }
 const bucketRow = b => `<div class="row"><span class="hd"><span>${sw(b.part)}${esc(b.name)}</span><span class="r">${num(b.usedTB, 1)}${b.quotaTB ? ` / ${num(b.quotaTB)}` : ''}TB</span></span>
   ${b.quotaTB ? bar(b.usedTB / b.quotaTB * 100, b.part.color) : ''}<span class="s">${esc(b.purpose)}</span></div>`;
 
 const DETAIL = {
-  part: p => {
-    const groups = Map.groupBy ? Map.groupBy(p.vms, v => v.purpose) : p.vms.reduce((g, v) => g.set(v.purpose, [...(g.get(v.purpose) || []), v]), new Map());
+  service: s => `<h2>${esc(s.name)}</h2><p>${esc(s.purpose)}</p>
+    ${dl([['담당', `${sw(s.part)}${esc(s.part.name)}`], ['구성', s.cluster ? `VM ${s.vms.length}대를 ${esc(s.cluster)}로 묶음` : `VM ${s.vms.length}대`], ['vCPU', num(s.vcpu)], ['메모리', mem(s.memGB)], ['주소', esc(s.url)]])}
+    <h3>VM</h3>${s.vms.map(vmRow).join('')}
+    <button class="row" ${go('part', s.part.id)}><span class="hd">${esc(s.part.name)} 전체 보기</span></button>`,
+  part: (p, m) => {
     return `<h2>${sw(p)}${esc(p.name)}</h2>
     ${dl([['VM', `${p.vms.length}대`], ['vCPU', num(p.vcpu)], ['메모리', mem(p.memGB)], ['MinIO', `${num(p.usedTB, 1)}TB`], ['담당 서버', p.nodes.length ? `${p.nodes.length}대` : '']])}
     ${p.buckets.length ? `<h3>MinIO에 저장하는 것</h3>${p.buckets.map(bucketRow).join('')}` : ''}
-    ${[...groups].map(([k, l]) => `<h3>${esc(k || '용도 미입력')} (VM ${l.length}대)</h3>${l.map(vmRow).join('')}`).join('')}
+    ${p.services.length || m.minioPart === p ? `<h3>맡고 있는 서비스</h3>${m.minioPart === p ? minioRow(m) : ''}${p.services.map(serviceRow).join('')}` : ''}
     ${p.nodes.length ? `<h3>담당하는 베어메탈 서버</h3>${p.nodes.map(n => `<button class="row" ${go('node', n.id)}><span class="hd"><span>${esc(n.id)}</span><span class="r">${st(n.state)}</span></span><span class="s">${esc(n.purpose)}</span></button>`).join('')}` : ''}`;
   },
   node: (n, m, slot) => `<h2>${esc(n.id)}</h2><p>${esc(n.purpose)}</p>
-    ${dl([['상태', st(n.state)], ['위치', `${esc(n.rack.name || n.rack.id)}, U${n.u}${n.h > 1 ? `~${n.u + n.h - 1}` : ''}`], ['k8s 역할', esc(n.role)], ['담당', n.part && esc(n.part.name)], ['CPU', n.cpu && `${num(n.cpu)}코어`], ['메모리', n.memGB && mem(n.memGB)], ['실행 중', esc(n.workloads.join(', '))], ['메모', esc(n.reason)]])}
+    ${dl([['상태', st(n.state)], ['위치', `${esc(n.rack.name || n.rack.id)}, U${n.u}${n.h > 1 ? `~${n.u + n.h - 1}` : ''}`], ['역할', esc({ switch: '네트워크 스위치', 'control-plane': 'k8s 제어', worker: 'k8s 작업' }[n.role] || n.role)], ['담당', n.part && esc(n.part.name)], ['CPU', n.cpu && `${num(n.cpu)}코어`], ['메모리', n.memGB && mem(n.memGB)], ['실행 중', esc(n.workloads.join(', '))], ['메모', esc(n.reason)]])}
     ${n.drives.length ? `<h3>NVMe ${n.drives.length}개</h3>${slots(n, slot)}${n.drives.some(d => d.state !== 'ok') ? issueList(n.drives.filter(d => d.state !== 'ok')) : '<p>모두 정상입니다.</p>'}` : ''}`,
   drive: d => `<h2>슬롯 ${d.slot} NVMe, ${STATE[d.state]}</h2><p>${esc(d.reason)}</p>${slots(d.node, d.slot)}
     ${dl([['위치', esc(place(d))], ['모델', esc(d.model)], ['용량', d.sizeTB && `${num(d.sizeTB, 2)}TB`], ['수명 사용', d.wearPct != null && `${num(d.wearPct)}%`], ['온도', d.tempC != null && `${num(d.tempC)}°C`], ['MinIO 세트', d.set && esc(d.set.name)]].map(([k, v]) => [k, v || null]))}
     ${d.set ? `<p>${d.set.left > 0 ? `이 세트는 디스크가 ${d.set.left}개 더 고장 나도 계속 동작합니다.` : d.set.left === 0 ? '이 세트는 하나 더 고장 나면 쓰기가 멈춥니다.' : '이 세트는 허용 범위를 넘어 쓰기가 막혔을 수 있습니다.'}</p>` : ''}
     <button class="row" ${go('node', d.node.id)}><span class="hd">${esc(d.node.id)} 서버 보기</span></button>`,
-  vm: v => `<h2>${esc(v.id)}</h2><p>${esc(v.purpose)}</p>
+  vm: v => `<h2>${esc(v.id)}</h2><p>${esc(v.service.name)}${v.role ? `, ${esc(v.role)}` : ''}</p>
     ${dl([['상태', st(v.state)], ['vCPU', num(v.vcpu)], ['메모리', mem(v.memGB)], ['디스크', v.diskGB && mem(v.diskGB)], ['호스트', esc(v.host)], ['메모', esc(v.reason)]])}
     ${v.cpuPct != null && v.state === 'ok' ? `<div>CPU 사용률 ${num(v.cpuPct)}%</div>${bar(v.cpuPct, v.part.color)}` : ''}
     ${v.memPct != null && v.state === 'ok' ? `<div>메모리 사용률 ${num(v.memPct)}%</div>${bar(v.memPct, v.part.color)}` : ''}
     ${v.idle ? '<p>거의 쓰지 않는 VM입니다. 반납할 수 있는지 확인해 보세요.</p>' : ''}
-    <button class="row" ${go('part', v.part.id)}><span class="hd"><span>${sw(v.part)}${esc(v.part.name)} 전체 보기</span></span></button>`,
-  minio: (_, m) => `<h2>MinIO ${num(m.usedTB)}TB 사용</h2><p>${safety(m)}</p>${capacity(m)}
-    <h3>버킷</h3>${m.buckets.slice().sort((a, b) => b.usedTB - a.usedTB).map(bucketRow).join('')}`,
+    <button class="row" ${go('service', v.service.id)}><span class="hd"><span>${sw(v.part)}${esc(v.service.name)} 전체 보기</span></span></button>`,
+  minio: (_, m) => `<h2>MinIO</h2><p>베어메탈 서버 ${m.minioNodes.length}대의 NVMe ${num(m.sets.reduce((a, s) => a + s.drives.length, 0))}개를 묶은 저장소입니다. ${safety(m)}</p>${capacity(m)}
+    <h3>버킷</h3>${m.buckets.slice().sort((a, b) => b.usedTB - a.usedTB).map(bucketRow).join('')}
+    <h3>MinIO가 돌아가는 서버</h3>${m.minioNodes.map(n => `<button class="row" ${go('node', n.id)}><span class="hd"><span>${esc(n.id)}</span><span class="r">${esc(n.rack.name || n.rack.id)}, NVMe ${n.drives.length}개</span></span></button>`).join('')}`,
 };
 const slots = (n, cur) => `<div class="cells slots">${n.drives.map(d => `<button class="c ${d.state}" ${go('drive', d.id)} aria-current="${d.slot === cur}" aria-label="슬롯 ${d.slot}, ${STATE[d.state]}">${d.slot}</button>`).join('')}</div>`;
 
@@ -106,7 +123,8 @@ export function renderPanel(m, view, sel) {
 export function tipText(o, m) {
   if (o.kind === 'drive') return `${esc(place(o))}: ${STATE[o.state]}`;
   if (o.kind === 'node') return `${esc(o.id)}: ${esc(o.purpose)}`;
-  if (o.kind === 'vm') return `${esc(o.id)}: ${esc(o.purpose)}, vCPU ${num(o.vcpu)}`;
+  if (o.kind === 'vm') return `${esc(o.id)}: ${esc(o.service.name)}${o.role ? ` ${esc(o.role)}` : ''}, vCPU ${num(o.vcpu)}`;
+  if (o.kind === 'service') return `${esc(o.name)}: ${esc(o.part.name)}, VM ${o.vms.length}대`;
   if (o.kind === 'part') return `${esc(o.name)}: MinIO ${num(o.usedTB, 1)}TB`;
   return `MinIO: 남은 용량 ${num(m.usableTB - m.usedTB)}TB`;
 }
