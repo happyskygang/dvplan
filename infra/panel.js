@@ -110,7 +110,7 @@ const DETAIL = {
     ${dl([['상태', st(n.state)], ['위치', `${esc(n.rack.name || n.rack.id)}, U${n.u}${n.h > 1 ? `~${n.u + n.h - 1}` : ''}`], ['역할', esc({ switch: '네트워크 스위치', 'control-plane': 'k8s 제어', worker: 'k8s 작업' }[n.role] || n.role)], ['담당', n.part && esc(n.part.name)], ['CPU', n.cpu && `${num(n.cpu)}코어`], ['메모리', n.memGB && mem(n.memGB)], ['실행 중', esc(n.workloads.join(', '))], ['메모', esc(n.reason)]])}
     ${n.drives.length ? `<h3>NVMe ${n.drives.length}개</h3>${slots(n, slot)}${n.drives.some(d => d.state !== 'ok') ? issueList(n.drives.filter(d => d.state !== 'ok')) : '<p>모두 정상입니다.</p>'}` : ''}`,
   drive: d => `<h2>슬롯 ${d.slot} NVMe, ${STATE[d.state]}</h2><p>${esc(d.reason)}</p>${slots(d.node, d.slot)}
-    ${dl([['위치', esc(place(d))], ['모델', esc(d.model)], ['용량', d.sizeTB && `${num(d.sizeTB, 2)}TB`], ['수명 사용', d.wearPct != null && `${num(d.wearPct)}%`], ['온도', d.tempC != null && `${num(d.tempC)}°C`], ['MinIO 세트', d.set && esc(d.set.name)]].map(([k, v]) => [k, v || null]))}
+    ${dl([['위치', esc(place(d)) + (d.slotGuess ? '<br>슬롯은 경로 번호로 추정한 값입니다. 교체 전에 시리얼을 확인하세요' : '')], ['시리얼', esc(d.serial)], ['모델', esc(d.model)], ['용량', d.sizeTB && `${num(d.sizeTB, 2)}TB`], ['수명 사용', d.wearPct != null && `${num(d.wearPct)}%`], ['온도', d.tempC != null && `${num(d.tempC)}°C`], ['MinIO 세트', d.set && esc(d.set.name)]].map(([k, v]) => [k, v || null]))}
     ${d.set ? `<p>${d.set.left > 0 ? `이 세트는 디스크가 ${d.set.left}개 더 고장 나도 계속 동작합니다.` : d.set.left === 0 ? '이 세트는 하나 더 고장 나면 쓰기가 멈춥니다.' : '이 세트는 허용 범위를 넘어 쓰기가 막혔을 수 있습니다.'}</p>` : ''}
     <button class="row" ${go('node', d.node.id)}><span class="hd">${esc(d.node.id)} 서버 보기</span></button>`,
   vm: v => `<h2>${esc(v.id)}</h2><p>${esc(v.service.name)}${v.role ? `, ${esc(v.role)}` : ''}</p>
@@ -126,7 +126,7 @@ const slots = (n, cur) => `<div class="cells slots">${n.drives.map(d => `<button
 
 export function renderPanel(m, view, sel) {
   target = m.target;
-  const err = m.errors.length ? `<div class="err"><b>데이터 파일을 확인하세요</b><br>${m.errors.slice(0, 6).map(esc).join('<br>')}${m.errors.length > 6 ? `<br>외 ${m.errors.length - 6}건` : ''}</div>` : '';
+  const err = m.errors.length ? `<div class="err"><b>확인할 항목</b><br>${m.errors.slice(0, 6).map(esc).join('<br>')}${m.errors.length > 6 ? `<br>외 ${m.errors.length - 6}건` : ''}</div>` : '';
   return err + (sel ? back + DETAIL[sel.kind](sel.obj, m) : VIEWS[view](m));
 }
 export function tipText(o, m) {

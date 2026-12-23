@@ -11,7 +11,7 @@ export function writeTolerance(size, parity) {
 }
 
 export function buildModel(inv, st) {
-  const errors = [];
+  const errors = [...(st.problems || [])].map(String);   // sync.py가 찾은 확인할 항목
   const sNodes = st.nodes || {}, sDrives = st.drives || {}, sVms = st.vms || {}, sBuckets = st.buckets || {};
   const state = (v, where) => {
     if (v == null) return 'ok';

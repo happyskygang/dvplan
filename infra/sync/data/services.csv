@@ -1,0 +1,8 @@
+﻿서비스,이름,파트,용도,로고,k8s,연결
+github,GitHub,part2,소스 저장소,github,,github-1>github-2:복제
+bitbucket,Bitbucket,part2,소스 저장소,bitbucket,,bitbucket-1>bitbucket-db-1:DB 연결
+svn,SVN,part2,이전 소스 저장소,subversion,,
+ci,자체 CI,part2,빌드와 테스트 자동화,kubernetes,O,
+analytics,데이터 분석,part3,배치 수집과 분석 DB,,,data-etl-1>data-db-1:적재
+serving,모델 서빙,part3,사내 모델 API,,,
+app,업무 서비스,part3,API와 DB,,,app-api-1>app-db-1:DB 연결

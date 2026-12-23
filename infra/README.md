@@ -10,16 +10,19 @@
 
 ## 우리 환경에 맞추기
 
+**이름, 위치, 개수를 바꾸거나 실제 시스템에 연결하는 방법은 [sync/README.md](sync/README.md)에 있습니다.** 표(CSV)를 고치고 `sync.py`를 실행하면 아래의 `inventory.json`과 `status.json`이 만들어집니다. 다른 도구로 두 파일을 직접 만들어도 됩니다.
+
 | 파일 | 내용 |
 |---|---|
-| `inventory.json` | 구성: 랙, 서버, 파트, MinIO, 버킷, 서비스, VM. 바뀔 때만 고칩니다. |
+| `sync/` | 표, 수집 스크립트, 둘을 합치는 도구 |
+| `inventory.json` | 구성: 랙, 서버, 파트, MinIO, 버킷, 서비스, VM. `sync.py`의 결과물입니다. |
 | `status.json` | 상태: 디스크, 서버, VM, 버킷 사용량. 화면이 30초마다 다시 읽습니다. |
 | `app.js` 맨 위 | 데이터 주소, 갱신 주기, 색 |
 | `model.js` | 두 파일을 합치고 MinIO 안전 여유를 계산 |
 | `panel.js` | 오른쪽 설명 문구 |
 | `hardware.js` | 서버, 스위치, 드라이브 트레이, 레일, 문의 무늬 |
 
-실제 데이터를 넣으면 `inventory.json`의 `sample`을 `false`로 바꿉니다. 그러면 "샘플 데이터" 표시가 사라지고, 상태가 10분 넘게 갱신되지 않으면 경고가 나옵니다.
+실제 데이터를 넣으면 `sync/data/settings.csv`의 `샘플`을 비웁니다(`inventory.json`에서는 `"sample": false`). 그러면 "샘플 데이터" 표시가 사라지고, 상태가 10분 넘게 갱신되지 않으면 경고가 나옵니다.
 
 **서버, IP, 파트 이름 같은 실제 데이터는 공개 저장소에 올리지 마세요.** 주소를 따로 지정할 수도 있습니다: `infra.html?inventory=/data/inventory.json&status=/data/status.json`. 다른 서버의 주소라면 그 서버에 CORS 설정이 필요합니다.
 
@@ -62,7 +65,7 @@
 - 버킷 사용량: `mc du --json` 또는 MinIO Prometheus 지표
 - VM 사용률: VM 플랫폼 API 또는 Prometheus
 
-이 값들을 `status.json`으로 바꾸는 수집 스크립트는 들어 있지 않습니다.
+`sync/collect.sh`와 `sync/sync.py`가 이 값들을 모아 `status.json`으로 바꿉니다. `problems`에 적힌 문장은 화면의 "확인할 항목"에 나옵니다.
 
 ## 알아둘 점
 

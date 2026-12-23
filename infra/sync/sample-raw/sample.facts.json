@@ -1,0 +1,153 @@
+{
+ "schema": "infra-facts/1",
+ "collectedAt": "2026-12-22T09:00:00+09:00",
+ "complete": [
+  "drives",
+  "vms"
+ ],
+ "nodes": {},
+ "drives": {
+  "bm-05/7": {
+   "state": "failed",
+   "reason": "읽기 오류 반복, MinIO에서 오프라인",
+   "wearPct": 61,
+   "tempC": 58
+  },
+  "bm-08/3": {
+   "state": "warn",
+   "reason": "수명 91% 사용",
+   "wearPct": 91,
+   "tempC": 47
+  },
+  "bm-10/11": {
+   "state": "healing",
+   "reason": "교체 후 데이터 복구 중 (64%)",
+   "wearPct": 1,
+   "tempC": 44
+  }
+ },
+ "vms": {
+  "github-1": {
+   "state": "ok",
+   "cpuPct": 38,
+   "memPct": 72
+  },
+  "github-2": {
+   "state": "ok",
+   "cpuPct": 11,
+   "memPct": 64
+  },
+  "bitbucket-1": {
+   "state": "ok",
+   "cpuPct": 22,
+   "memPct": 61
+  },
+  "bitbucket-db-1": {
+   "state": "ok",
+   "cpuPct": 17,
+   "memPct": 58
+  },
+  "svn-1": {
+   "state": "ok",
+   "cpuPct": 2,
+   "memPct": 12
+  },
+  "ci-master-1": {
+   "state": "ok",
+   "cpuPct": 14,
+   "memPct": 48
+  },
+  "ci-master-2": {
+   "state": "ok",
+   "cpuPct": 12,
+   "memPct": 45
+  },
+  "ci-master-3": {
+   "state": "ok",
+   "cpuPct": 15,
+   "memPct": 47
+  },
+  "ci-worker-1": {
+   "state": "ok",
+   "cpuPct": 78,
+   "memPct": 66
+  },
+  "ci-worker-2": {
+   "state": "ok",
+   "cpuPct": 81,
+   "memPct": 70
+  },
+  "ci-worker-3": {
+   "state": "ok",
+   "cpuPct": 74,
+   "memPct": 63
+  },
+  "ci-worker-4": {
+   "state": "off",
+   "cpuPct": 0,
+   "memPct": 0,
+   "reason": "노드 NotReady"
+  },
+  "ci-worker-5": {
+   "state": "ok",
+   "cpuPct": 69,
+   "memPct": 61
+  },
+  "data-etl-1": {
+   "state": "ok",
+   "cpuPct": 62,
+   "memPct": 71
+  },
+  "data-db-1": {
+   "state": "ok",
+   "cpuPct": 41,
+   "memPct": 80
+  },
+  "ai-serve-1": {
+   "state": "ok",
+   "cpuPct": 49,
+   "memPct": 55
+  },
+  "ai-serve-2": {
+   "state": "ok",
+   "cpuPct": 52,
+   "memPct": 57
+  },
+  "app-api-1": {
+   "state": "ok",
+   "cpuPct": 35,
+   "memPct": 48
+  },
+  "app-db-1": {
+   "state": "ok",
+   "cpuPct": 22,
+   "memPct": 63
+  }
+ },
+ "buckets": {
+  "raw-events": {
+   "usedTB": 118
+  },
+  "warehouse": {
+   "usedTB": 64
+  },
+  "datasets": {
+   "usedTB": 87
+  },
+  "checkpoints": {
+   "usedTB": 41
+  },
+  "ci-artifacts": {
+   "usedTB": 28
+  },
+  "git-backup": {
+   "usedTB": 12
+  },
+  "service-files": {
+   "usedTB": 14
+  },
+  "db-backup": {
+   "usedTB": 9
+  }
+ }
+}

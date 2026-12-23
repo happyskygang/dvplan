@@ -1,0 +1,9 @@
+﻿버킷,파트,용도,쿼터TB
+raw-events,part3,원본 로그 보관,160
+warehouse,part3,분석용 정제 데이터,90
+datasets,part3,학습 데이터셋,100
+checkpoints,part3,모델 체크포인트,60
+ci-artifacts,part2,CI 캐시와 빌드 결과물,40
+git-backup,part2,소스 저장소 백업,20
+service-files,part3,서비스 첨부파일,30
+db-backup,part1,DB와 설정 백업,20
