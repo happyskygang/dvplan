@@ -54,6 +54,7 @@
 |---|---|---|---|
 | `k8s.json` | `kubectl get nodes,pods -A -o json` | 노드 상태, CPU, 메모리, 떠 있는 파드 | nodes, pods 조회 |
 | `k8s-ci.json` | 자체 CI에서 `kubectl get nodes -o json` | CI VM의 목록과 상태 | nodes 조회 |
+| `vm-site.json` | VM 사이트의 목록 API | VM 목록, 켜짐/꺼짐, 크기, IP | 목록 조회 토큰 |
 | `minio.json` | `mc admin info --json` | 디스크 상태, 복구 중 여부, 세트 번호, 세트 크기, 패리티 | `admin:ServerInfo` |
 | `smart-<서버>.json` | `smartctl -a -j` | NVMe 수명, 온도, 매체 오류 | ssh, `sudo smartctl` |
 | `prom-vm-cpu.json`, `prom-vm-mem.json` | Prometheus `/api/v1/query` | VM 사용률(%) | 조회 |
@@ -69,6 +70,36 @@
 
 **원본 파일에는 파드 설정 등 내부 정보가 들어 있으니 웹에서 보이는 폴더에 두지 마세요.** 기본값은 `~/.infra-raw`입니다.
 
+### VM 사이트
+
+사이트가 아래 형식으로 목록을 주면 바로 연결됩니다. `name`만 필수입니다.
+
+```json
+{
+  "total": 2,
+  "vms": [
+    { "name": "github-1", "state": "running", "ip": "10.0.1.11", "vcpu": 16, "memGB": 128, "diskGB": 2000 },
+    { "name": "ci-worker-4", "state": "stopped", "ip": "10.0.1.24", "vcpu": 16, "memGB": 64, "diskGB": 500 }
+  ]
+}
+```
+
+형식이 다르면 사이트를 고치지 않고 `data/vm-site.csv`의 `값`만 바꿉니다. 예를 들어 사이트가 `{"data": {"items": [{"hostname": "github-1", "status": "ACTIVE", "memoryMb": 131072}]}}`를 준다면 `목록 위치`는 `data.items`, `이름`은 `hostname`, `상태`는 `status`, `메모리`는 `memoryMb`, `메모리 단위`는 `MB`, `정상 상태값`은 `ACTIVE`입니다.
+
+1. `collect.sh`의 `VM_SITE_URL`에 목록 API 주소를 적습니다.
+2. 로그인이 필요하면 `~/.infra-vm-site.header`에 `Authorization: Bearer 토큰`처럼 한 줄로 적고 `chmod 600`을 합니다. 저장소에는 올리지 마세요.
+3. 목록이 여러 쪽으로 나뉘면 주소에서 한 번에 받는 개수를 늘립니다. `전체 개수`를 맞춰 두면 잘렸을 때 화면에 알려 줍니다.
+
+**API가 없으면** 사이트에서 받은 목록을 CSV로 저장해 `~/.infra-raw/vm-site.csv`로 넣습니다. 이때 `값`에는 CSV의 제목을 적습니다. VM 목록과 크기만 쓰고, 받은 뒤에 바뀌었을 수 있는 켜짐/꺼짐은 쓰지 않습니다.
+
+어느 서비스의 VM인지는 `vms.csv`의 이름 규칙으로 정합니다. 규칙에 맞지 않는 VM은 확인할 항목에 나옵니다. 크기를 사이트 값으로 보려면 `vms.csv`의 `vCPU`, `메모리GB`, `디스크GB`를 비웁니다.
+
+### Prometheus
+
+`collect.sh`의 `PROM`에 주소를 적습니다. 기본 질의는 VM에 `node_exporter`가 있다고 보고, 최근 5분의 CPU와 현재 메모리를 가져옵니다. 다른 exporter를 쓰면 `CPU_QUERY`와 `MEM_QUERY`를 바꾸되, 결과가 VM마다 한 줄, 값은 0~100이어야 합니다.
+
+`instance`가 `10.0.1.11:9100`처럼 IP여도 VM 사이트가 IP를 알려 주면 자동으로 연결됩니다. 사용률이 없는 VM은 확인할 항목에 나옵니다. 버킷 사용량은 Prometheus가 MinIO 지표를 수집하고 있어야 나옵니다.
+
 ### 화면 파일을 어디에 둘까
 
 - **관리용 서버의 웹 서버(권장)**: 저장소를 받아 그대로 띄우고 게시판에 iframe으로 넣습니다. 게시판이 https면 이 주소도 https여야 합니다.
@@ -76,7 +107,7 @@
 
 ### 직접 만든 수집기: `infra-facts/1`
 
-VM 플랫폼처럼 위 표에 없는 시스템은 이 형식으로 `RAW` 폴더에 `이름.facts.json`을 쓰면 됩니다. 모든 항목은 선택입니다.
+위 표에 없는 시스템은 이 형식으로 `RAW` 폴더에 `이름.facts.json`을 쓰면 됩니다. 모든 항목은 선택입니다.
 
 ```json
 {

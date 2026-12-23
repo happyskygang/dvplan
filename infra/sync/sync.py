@@ -26,6 +26,7 @@ TABLES = {
     'buckets': ['버킷', '파트', '용도', '쿼터TB'],
     'services': ['서비스', '이름', '파트', '용도', '로고', 'k8s', '연결'],
     'vms': ['VM', '개수', '서비스', '역할', 'vCPU', '메모리GB', '디스크GB', '로봇', '별칭'],
+    'vm-site': ['항목', '값'],
 }
 errors, problems = [], []
 
@@ -54,14 +55,18 @@ class Row(dict):
         return [x.strip() for x in self[key].split(';') if x.strip()]
 
 
+def decode(path):
+    raw = path.read_bytes()
+    try: return raw.decode('utf-8-sig')
+    except UnicodeDecodeError: return raw.decode('cp949', 'replace')      # 한글 엑셀의 기본 CSV
+
+
 def table(folder, name):
     path, cols = folder / f'{name}.csv', TABLES[name]
     if not path.exists():
-        if name not in ('drives', 'pools', 'buckets'): errors.append(f'{name}.csv 파일이 없습니다')
+        if name not in ('drives', 'pools', 'buckets', 'vm-site'): errors.append(f'{name}.csv 파일이 없습니다')
         return []
-    raw = path.read_bytes()
-    try: text = raw.decode('utf-8-sig')
-    except UnicodeDecodeError: text = raw.decode('cp949', 'replace')      # 한글 엑셀의 기본 CSV
+    text = decode(path)
     reader = csv.reader(io.StringIO(text, newline=''))
     head = [h.strip() for h in next(reader, [])]
     missing = [c for c in cols if c not in head]
@@ -202,6 +207,58 @@ def read_prom(f, docs, who, name):
         elif not kind: who.unknown.setdefault('등록되지 않은 VM (vms.csv)', set()).add(inst)
 
 
+VM_SITE = {'목록 위치': 'vms', '전체 개수': 'total', '이름': 'name', '상태': 'state', 'IP': 'ip', 'vCPU': 'vcpu', '메모리': 'memGB', '메모리 단위': 'GB',
+           '디스크': 'diskGB', '디스크 단위': 'GB', '정상 상태값': 'ok;running', '꺼짐 상태값': 'off;stopped', '고장 상태값': 'failed;error'}
+
+
+def dig(o, path):
+    """'data.items' 또는 'spec.disks.0.size'처럼 점으로 이어 찾는다"""
+    if isinstance(o, dict) and path in o: return o[path]
+    for k in filter(None, path.split('.')):
+        if isinstance(o, list) and k.isdigit() and int(k) < len(o): o = o[int(k)]
+        elif isinstance(o, dict): o = o.get(k)
+        else: return None
+    return o
+
+
+def read_vm_site(f, data, who, conf, live):
+    """VM 사이트 목록. 필드 이름은 data/vm-site.csv에서 맞춘다. live가 아니면(손으로 받은 CSV) 상태는 쓰지 않는다"""
+    c = {**VM_SITE, **conf}
+    rows = data if isinstance(data, list) else dig(data, c['목록 위치'])
+    if not isinstance(rows, list): raise ValueError(f'목록 위치 "{c["목록 위치"]}"에 VM 목록이 없습니다')
+    names = [str(dig(v, c['이름']) or '').strip() for v in rows]
+    if not any(names): raise ValueError(f'이름 항목 "{c["이름"]}"을 가진 VM이 없습니다')
+    words = {w.strip().lower(): s for k, s in (('정상 상태값', 'ok'), ('꺼짐 상태값', 'off'), ('고장 상태값', 'failed')) for w in c[k].split(';') if w.strip()}
+
+    def size(v, item):
+        x = dig(v, c[item]) if c[item] else None
+        m = re.match(r'^\s*([\d,]+(?:\.\d+)?)', str(x if x is not None else ''))
+        if not m: return None
+        div = {'TB': 1 / 1024, 'GB': 1, 'MB': 1024, 'KB': 1024**2, 'B': 1024**3}[c[item + ' 단위'].upper()] if item + ' 단위' in c else 1
+        return round(float(m[1].replace(',', '')) / div) or None
+
+    for v, name in zip(rows, names):
+        if not name: continue
+        kind, key = who.find(name)
+        if kind != 'vm':
+            if not kind: who.unknown.setdefault('등록되지 않은 VM (vms.csv)', set()).add(name)
+            continue
+        fact = put({}, vcpu=size(v, 'vCPU'), memGB=size(v, '메모리'), diskGB=size(v, '디스크'))
+        word = str(dig(v, c['상태']) or '').strip() if live else ''
+        if word:
+            fact['state'] = words.get(word.lower(), 'warn')
+            if word.lower() not in words: fact['reason'] = f'모르는 상태값 "{word}" (vm-site.csv에 등록)'
+            elif fact['state'] != 'ok': fact['reason'] = f'VM 사이트 상태: {word}'
+        merge(f.vms, key, fact)
+        ips = dig(v, c['IP']) if c['IP'] else None
+        for ip in ips if isinstance(ips, list) else re.split(r'[;,\s]+', str(ips or '')):
+            ip = str(ip).strip()
+            if ip and who.exact.setdefault(ip, ('vm', key)) != ('vm', key): problems.append(f'IP {ip}을 {key}와(과) {who.exact[ip][1]}이(가) 함께 쓰고 있습니다')
+    total = dig(data, c['전체 개수']) if isinstance(data, dict) and c['전체 개수'] else None
+    if str(total or '').isdigit() and int(total) > len(rows): problems.append(f'VM 사이트 목록 {total}대 중 {len(rows)}대만 받았습니다. 한 번에 받는 개수를 늘려 주세요')
+    else: f.complete.add('vms')
+
+
 def read_facts(f, docs, who):
     """직접 만든 수집기용 공통 형식: *.facts.json"""
     d = docs[0]
@@ -258,11 +315,19 @@ class Who:
         return None, None
 
 
-def collect(raw, who, sample):
+def collect(raw, who, sample, vm_conf):
     f, now = Facts(), datetime.now(timezone.utc); f.minio_nodes = set()
     files = sorted(raw.glob('*.json')) if raw else []
     if raw and not raw.is_dir(): errors.append(f'수집 폴더 {raw}가 없습니다')
-    files.sort(key=lambda p: not p.name.startswith('k8s'))      # 파드 위치를 먼저 알아야 MinIO 주소를 서버로 바꿀 수 있다
+    # 파드 위치와 VM의 IP를 먼저 알아야 MinIO 주소와 Prometheus instance를 서버와 VM으로 바꿀 수 있다
+    files.sort(key=lambda p: not p.name.startswith(('k8s', 'vm-site')))
+    hand = raw / 'vm-site.csv' if raw else None
+    if hand and hand.exists() and not (raw / 'vm-site.json').exists():
+        try:
+            read_vm_site(f, list(csv.DictReader(io.StringIO(decode(hand), newline=''))), who, vm_conf, False)
+            days = int((now.timestamp() - hand.stat().st_mtime) / 86400)
+            if days >= 7: problems.append(f'VM 목록(vm-site.csv)을 받은 지 {days}일이 지났습니다')
+        except (ValueError, KeyError, TypeError, AttributeError) as e: problems.append(f'수집 파일 vm-site.csv를 읽지 못했습니다: {e}')
     for p in files:
         n, at = p.name[:-5], datetime.fromtimestamp(p.stat().st_mtime, timezone.utc)
         try:
@@ -272,6 +337,7 @@ def collect(raw, who, sample):
                 t = read_facts(f, docs, who)
                 if t: at = datetime.fromisoformat(t.replace('Z', '+00:00')).astimezone(timezone.utc)
             elif n.startswith('k8s'): read_k8s(f, docs, who)
+            elif n == 'vm-site': read_vm_site(f, docs[0], who, vm_conf, True)
             elif n.startswith('minio'): read_minio(f, docs, who)
             elif n.startswith('smart-'): read_smart(f, docs, who, n[6:])
             elif n in ('prom-vm-cpu', 'prom-vm-mem', 'prom-bucket'): read_prom(f, docs, who, n[5:])
@@ -322,7 +388,11 @@ def build(folder, raw):
     for r in t['parts']:
         if not re.match(r'^#[0-9a-fA-F]{6}$', r['색']): errors.append(f'{r.where}: 색은 #1f8f80 형식으로 적어 주세요')
     who = Who(t['servers'], t['vms'])
-    f = collect(raw, who, sample)
+    vm_conf = {r['항목']: r['값'] for r in t['vm-site']}
+    for r in t['vm-site']:
+        if r['항목'] not in VM_SITE: errors.append(f'{r.where}: 모르는 항목 "{r["항목"]}"')
+        elif r['항목'].endswith('단위') and r['값'].upper() not in ('TB', 'GB', 'MB', 'KB', 'B'): errors.append(f'{r.where}: 단위는 TB, GB, MB, KB, B 중 하나입니다')
+    f = collect(raw, who, sample, vm_conf)
     drives = place_drives(f, t['drives'])
 
     inv = {'title': get('제목', '인프라 구성 현황'), 'sample': sample, 'vmTargetPct': conf['VM권장사용률'].num('값') if 'VM권장사용률' in conf else 50,
@@ -420,6 +490,9 @@ def build(folder, raw):
         inv['services'].append(put({'id': r['서비스'], 'name': r['이름'] or r['서비스'], 'part': ref(r, '파트', parts, '파트')}, icon=r['로고'], purpose=r['용도'], cluster='k8s' if r.yes('k8s') else None, links=links))
 
     for what, names in who.unknown.items(): problems.append(f'{what}: {", ".join(sorted(names)[:5])}{f" 외 {len(names) - 5}개" if len(names) > 5 else ""}')
+    if 'prom-vm-cpu.json' in f.times:
+        blind = [v for v in vm_ids if f.vms.get(v, {}).get('state') != 'off' and ('cpuPct' not in f.vms.get(v, {}) or 'memPct' not in f.vms.get(v, {}))]
+        if blind: problems.append(f'Prometheus에 사용률이 없는 VM {len(blind)}대: {", ".join(blind[:5])}{" 등" if len(blind) > 5 else ""}')
     if not f.times: problems.append('수집된 상태가 없습니다. 정상 표시는 실제로 확인한 결과가 아닙니다')
     elif unknown_disks: problems.append(f'디스크 상태를 수집하지 않는 서버: {", ".join(unknown_disks[:6])}{" 등" if len(unknown_disks) > 6 else ""}')
     keep = lambda group, keys: {k: v for k, v in group.items() if v and k in keys}
@@ -450,7 +523,7 @@ def main():
     o = a.parse_args()
     inv, st = build(o.data.expanduser(), o.raw.expanduser() if o.raw else None)
     if errors:
-        print(f'오류 {len(errors)}건. 아무것도 쓰지 않았습니다.', *errors, sep='\n  ', file=sys.stderr); return 1
+        print(f'오류 {len(errors)}건. 아무것도 쓰지 않았습니다.', *errors, *problems, sep='\n  ', file=sys.stderr); return 1
     print(f'서버 {len(inv["nodes"])}, 디스크 {sum(n.get("drives", {}).get("count", 0) for n in inv["nodes"])}, 서비스 {len(inv["services"])}, VM {len(inv["vms"])}, 버킷 {len(inv["minio"]["buckets"])}')
     if problems: print(f'확인할 항목 {len(problems)}건 (화면에도 나옵니다)', *problems, sep='\n  ')
     if o.check: print('검사만 했습니다.'); return 0

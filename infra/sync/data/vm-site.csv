@@ -1,0 +1,14 @@
+﻿항목,값,설명
+목록 위치,vms,응답에서 VM 목록이 있는 곳. 예: data.items. 응답 전체가 목록이면 무시됨
+전체 개수,total,전체 대수가 적힌 곳. 목록이 잘렸는지 확인
+이름,name,vms.csv의 VM 이름과 맞춰 봄
+상태,state,사이트가 쓰는 항목 이름
+IP,ip,Prometheus의 instance와 연결할 때 씀
+vCPU,vcpu,사이트가 쓰는 항목 이름
+메모리,memGB,사이트가 쓰는 항목 이름
+메모리 단위,GB,"TB, GB, MB, KB, B"
+디스크,diskGB,사이트가 쓰는 항목 이름
+디스크 단위,GB,"TB, GB, MB, KB, B"
+정상 상태값,ok;running,여러 개는 ;로 구분. 대소문자 무관
+꺼짐 상태값,off;stopped,여러 개는 ;로 구분
+고장 상태값,failed;error,여러 개는 ;로 구분. 어디에도 없는 값은 주의로 표시
